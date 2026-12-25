@@ -99,6 +99,55 @@ async function requireAdmin(request: Request, env: Env): Promise<AdminSession> {
   return s;
 }
 
+// ---- workspace switching (Pass 8) ----
+
+export interface Workspace {
+  kind: 'owner' | 'member';
+  site_id: string;
+  business_name: string;
+  member_name?: string;
+}
+
+/** The workspaces one Telegram account can operate: its OWN business
+ *  (registered account, or legacy site ownership) plus every PREMIUM team
+ *  it joined. Own business always lists first. Only premium memberships
+ *  appear — a downgrade pauses team access instantly, everywhere, the
+ *  same rule as the message path. Indexed lookups: accounts(telegram_user_id)
+ *  and team_members(telegram_user_id, site_id) (0009). */
+async function workspacesFor(env: Env, tgUserId: number): Promise<Workspace[]> {
+  const list: Workspace[] = [];
+  const own = await env.DB.prepare(
+    `SELECT site_id, business_name FROM accounts WHERE telegram_user_id = ?`,
+  )
+    .bind(tgUserId)
+    .first<{ site_id: string; business_name: string }>();
+  if (own) {
+    list.push({ kind: 'owner', site_id: own.site_id, business_name: own.business_name });
+  } else {
+    // legacy per-bot owner (magic-link crowd): first site stands in for the
+    // dashboard, exactly like the initData resolution order
+    const legacy = await env.DB.prepare(
+      `SELECT id, domain FROM sites WHERE owner_telegram_user_id = ? ORDER BY created_at ASC LIMIT 1`,
+    )
+      .bind(tgUserId)
+      .first<{ id: string; domain: string | null }>();
+    if (legacy) list.push({ kind: 'owner', site_id: legacy.id, business_name: legacy.domain ?? 'Your business' });
+  }
+  const teams = await env.DB.prepare(
+    `SELECT m.site_id, m.display_name, a.business_name
+     FROM team_members m JOIN accounts a ON a.site_id = m.site_id
+     WHERE m.telegram_user_id = ? AND a.plan = 'premium'
+     ORDER BY m.joined_at ASC`,
+  )
+    .bind(tgUserId)
+    .all<{ site_id: string; display_name: string | null; business_name: string }>();
+  for (const t of teams.results) {
+    if (own && t.site_id === own.site_id) continue; // never a member of your own business
+    list.push({ kind: 'member', site_id: t.site_id, business_name: t.business_name, member_name: t.display_name ?? 'member' });
+  }
+  return list;
+}
+
 /** Owner-only gate for management endpoints (sites, config, team admin,
  *  wizard). Members get a 403 naming what they can do instead. */
 async function requireOwner(request: Request, env: Env): Promise<number> {
@@ -240,10 +289,14 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
   }
 
   // GET /admin/api/session — who is signed in (the Mini App restores its
-  // UI from this on reopen: role, site scope, business name)
+  // UI from this on reopen: role, site scope, business name). Pass 8 adds
+  // `workspaces` — the businesses this Telegram account can operate (own +
+  // premium teams) — so the app can offer the workspace switcher when there
+  // is more than one.
   if (head === 'session' && method === 'GET') {
     const s = await readAdminSession(request, env);
     if (s === null) return jsonOk({ signed_in: false });
+    const workspaces = await workspacesFor(env, s.tgUserId);
     if (s.role === 'member') {
       const row = await env.DB.prepare(
         `SELECT m.display_name, a.business_name, a.plan, s.id AS site_id
@@ -260,6 +313,7 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
         business_name: row.business_name,
         member_name: row.display_name ?? 'member',
         plan: row.plan,
+        workspaces,
       });
     }
     const u = await env.DB.prepare(`SELECT handle FROM admin_users WHERE telegram_user_id = ?`)
@@ -277,6 +331,7 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
       site_id: acct?.site_id ?? null,
       business_name: acct?.business_name ?? null,
       plan: acct?.plan ?? null,
+      workspaces,
     });
   }
 
@@ -284,6 +339,51 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
   if (head === 'logout' && method === 'POST') {
     const res = jsonOk({ ok: true });
     res.headers.append('set-cookie', `${ADMIN_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`);
+    return res;
+  }
+
+  // POST /admin/api/switch {site_id} — Pass 8: switch the Mini App to
+  // another workspace of the SAME Telegram account (their own business, or
+  // a premium team they joined). Identity comes from the signed session
+  // cookie; the target role is RE-VERIFIED from D1 at switch time — the
+  // same assertions the initData login makes, so switching grants nothing
+  // Telegram itself wouldn't grant. Passing the user's OWN business site id
+  // (or an omitted site_id) switches to owner mode; any other site must be
+  // a live premium membership or the switch is refused (one 403 for both
+  // "no such team" and "removed member" — no existence oracle).
+  if (head === 'switch' && method === 'POST') {
+    const s = await requireAdmin(request, env);
+    const body = (await request.json().catch(() => null)) as { site_id?: string | null } | null;
+    const target = (body?.site_id ?? '') || null;
+    const workspaces = await workspacesFor(env, s.tgUserId);
+
+    const own = workspaces.find((w) => w.kind === 'owner');
+    if (target === null || (own && target === own.site_id)) {
+      if (!own) {
+        throw new ApiError(403, 'forbidden', 'This account does not own a business — you can register one at /register/');
+      }
+      const res = jsonOk({
+        role: 'owner',
+        site_id: own.site_id,
+        business_name: own.business_name,
+        workspaces,
+      });
+      res.headers.append('set-cookie', await issueAdminCookie(env, s.tgUserId));
+      return res;
+    }
+
+    const ws = workspaces.find((w) => w.site_id === target && w.kind === 'member');
+    if (!ws) {
+      throw new ApiError(403, 'forbidden', 'You are not a member of that business — ask the owner for a team invite');
+    }
+    const res = jsonOk({
+      role: 'member',
+      site_id: ws.site_id,
+      business_name: ws.business_name,
+      member_name: ws.member_name ?? 'member',
+      workspaces,
+    });
+    res.headers.append('set-cookie', await issueMemberCookie(env, s.tgUserId, ws.site_id));
     return res;
   }
 

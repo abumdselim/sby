@@ -58,6 +58,9 @@ Mini App → **Team** tab → *Create invite link* → send the link (or the `tm
 **A member can't open the dashboard.**
 Check, in order: (1) they open it from the SAME Telegram account that joined — the ☰ menu in the bot chat or the 📊 button under the join message; (2) the business is still premium (a downgrade pauses member sessions instantly, like every other team feature); (3) they're still on the roster. Opened in a plain browser outside Telegram, the password gate appears — but member access needs Telegram's signature, so always open it from the bot chat.
 
+**I own a business and also joined a team — can I answer the team from the dashboard?**
+Yes. Your own dashboard stays the default when you open the Mini App, but if you operate more than one workspace the business name in the header shows a ⇅ mark — tap it to switch: your own business (full owner view) or the team (member view — answering chats, customers, the report). Switching re-checks your access every time, so if you're removed from the team or the plan changes, that workspace simply disappears from the list.
+
 **A team member stopped getting messages.**
 Either the owner removed them (Team tab → Remove), the business was downgraded from premium (all team features pause instantly — the owner can re-upgrade), or their copy is still retrying in the outbox (Telegram was slow; the cron drain catches up within minutes). Membership and plan are re-verified on every message, so nothing needs a manual sync. The same rule now covers the Mini App: a removed/downgraded member's dashboard session pauses on the next request (403 `member_forbidden`) and `GET /admin/api/session` reports `signed_in: false` — the app shows the gate again.
 

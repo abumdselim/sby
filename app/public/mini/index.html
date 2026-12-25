@@ -124,6 +124,23 @@
   .err { display: none; background: rgba(248,113,113,.1); border: 1px solid rgba(248,113,113,.35); color: #f87171;
          border-radius: 10px; padding: 10px 13px; font-size: 13.5px; margin-top: 12px; }
   .spin { text-align: center; color: var(--muted); padding: 60px 0; }
+  /* workspace switcher (Pass 8) — own business + joined teams, one account */
+  header .bt.switchable { cursor: pointer; }
+  header .bt.switchable #hname::after { content: '⇅'; color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 7px; }
+  .sheet { position: fixed; inset: 0; background: rgba(4,8,16,.62); z-index: 20; display: flex; align-items: flex-end; }
+  .sheet .panel { width: 100%; max-width: 560px; margin: 0 auto; background: var(--bg2); border: 1px solid var(--border); border-bottom: 0;
+                  border-radius: 18px 18px 0 0; padding: 8px 14px calc(16px + env(safe-area-inset-bottom)); }
+  .sheet .grab { width: 36px; height: 4px; border-radius: 2px; background: var(--border); margin: 4px auto 12px; }
+  .sheet h3 { font-size: 12px; color: var(--muted); font-weight: 600; margin: 0 4px 6px; letter-spacing: .4px; text-transform: uppercase; }
+  .wrow { display: flex; align-items: center; gap: 11px; padding: 12px 10px; border-radius: 12px; cursor: pointer; }
+  .wrow:active { background: var(--card); }
+  .wrow .avatar { width: 36px; height: 36px; border-radius: 10px; background: rgba(27,124,247,.15); color: #7db8ff;
+                  display: flex; align-items: center; justify-content: center; font-size: 16px; flex: 0 0 auto; }
+  .wrow .mid { flex: 1; min-width: 0; }
+  .wrow .mid b { display: block; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wrow .mid span { display: block; font-size: 12px; color: var(--muted); }
+  .wrow.on { background: var(--card); }
+  .wrow.on .mid b { color: var(--accent); }
 </style>
 </head>
 <body>
@@ -165,7 +182,7 @@
 
 <script>
 (function () {
-  var state = { siteId: null, business: null, view: 'home', session: null, role: 'owner', memberName: null, obOpen: false };
+  var state = { siteId: null, business: null, view: 'home', session: null, role: 'owner', memberName: null, obOpen: false, workspaces: null };
   var view = document.getElementById('view');
   var tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
   var api = function (path, opts) {
@@ -296,7 +313,67 @@
     document.getElementById('hsub').textContent = state.role === 'member'
       ? 'Team member — answering chats'
       : 'Standby dashboard';
+    applyWorkspaces(state.workspaces); // wire the affordance with whatever we have
+    loadWorkspaces();
     render();
+  }
+
+  // ---- workspace switching (Pass 8) ----
+  // One Telegram account can run its OWN business and answer joined teams.
+  // Ownership stays the default (initData resolves to the owner session);
+  // the switcher only appears when there is more than one workspace.
+  function applyWorkspaces(list) {
+    if (list) state.workspaces = list; // absent → keep the previous list
+    var bt = document.querySelector('header .bt');
+    if (!bt) return;
+    var many = (state.workspaces || []).length > 1;
+    bt.classList.toggle('switchable', many);
+    bt.onclick = many ? openWorkspaceSheet : null;
+  }
+
+  function loadWorkspaces() {
+    api('/admin/api/session').then(function (b) {
+      if (b && b.ok && b.workspaces) applyWorkspaces(b.workspaces);
+    }).catch(function () { /* switching is an affordance, not a gate */ });
+  }
+
+  function openWorkspaceSheet() {
+    var old = document.getElementById('wssheet');
+    if (old) old.remove();
+    var el = document.createElement('div');
+    el.className = 'sheet';
+    el.id = 'wssheet';
+    var rows = (state.workspaces || []).map(function (w) {
+      var active = w.site_id === state.siteId && ((w.kind === 'owner') === (state.role === 'owner'));
+      return '<div class="wrow' + (active ? ' on' : '') + '" data-ws="' + esc(w.site_id) + '">' +
+        '<div class="avatar">' + (w.kind === 'owner' ? '🏠' : '🫂') + '</div>' +
+        '<div class="mid"><b>' + esc(w.business_name) + '</b>' +
+        '<span>' + (w.kind === 'owner' ? 'Owner — full dashboard'
+          : 'Member — answering chats' + (w.member_name ? ' as ' + esc(w.member_name) : '')) + '</span></div>' +
+        (active ? '<span class="tag">Active</span>' : '') + '</div>';
+    }).join('');
+    el.innerHTML = '<div class="panel"><div class="grab"></div><h3>Switch workspace</h3>' + rows + '</div>';
+    document.body.appendChild(el);
+    el.addEventListener('click', function (ev) {
+      if (ev.target === el) { el.remove(); return; }
+      var row = ev.target.closest('.wrow');
+      if (!row) return;
+      var already = row.classList.contains('on');
+      el.remove();
+      if (!already) doSwitch(row.getAttribute('data-ws'));
+    });
+  }
+
+  function doSwitch(siteId) {
+    api('/admin/api/switch', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ site_id: siteId }),
+    }).then(function (r) {
+      if (!r.ok) return; // the sheet is closed; nothing destructive happened
+      enterWith({ role: r.role, site_id: r.site_id, business_name: r.business_name, member_name: r.member_name });
+      applyWorkspaces(r.workspaces || null);
+    }).catch(function () {});
   }
 
   // ---- tabs ----

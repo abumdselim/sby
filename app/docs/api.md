@@ -101,6 +101,7 @@ for a premium team member) is answer-only:
 | `GET /admin/api/customers` · `GET /admin/api/customers/:id/sessions` | `GET /admin/api/wizard/status` · `GET /admin/api/customers.csv` |
 | `GET /admin/api/report` | team management (invite create/revoke, member remove) |
 | `GET /admin/api/team` (roster; the live invite is hidden) | outbox visibility + replay/dismiss (`/admin/api/outbox*`) |
+| `POST /admin/api/switch` `{site_id}` | workspace switching (own business ↔ joined premium teams) |
 
 A member naming any site other than their own gets 404 everywhere. Membership
 and premium plan are re-verified from D1 on **every** call — removal or a
@@ -136,6 +137,8 @@ reports `signed_in: false` (the Mini App shows the gate again).
 | `GET /admin/api/outbox?site_id=` | undelivered notifications: per-row reason, attempts, parked flag, target + counts (owner-only; ≤50 rows, oldest first) |
 | `POST /admin/api/outbox/:id/replay?site_id=` | one-click replay — one delivery attempt NOW through the same engine the cron drain uses |
 | `POST /admin/api/outbox/:id/dismiss?site_id=` | drop a notification that can never deliver; the chat message stays in history |
+| `POST /admin/api/switch` `{site_id: string\|null}` | switch to another workspace of the same Telegram account — own business (owner session) or a live premium team (member session); target re-verified from D1 at switch time |
+| `GET /admin/api/session` | now also returns `workspaces` — the businesses this account can operate (own + premium teams), own first |
 
 ## Outbox visibility & one-click replay
 
@@ -158,6 +161,25 @@ visitor, the snippet, and the delivery target (owner or team member).
 Owner-only (delivery health is a management surface, like team invites);
 member sessions get 403. Zero steady-state cost: the list query runs only
 while the Mini App is open, and healthy sites render no card at all.
+
+## Workspace switching (Pass 8)
+
+One Telegram account can run its own business AND answer the premium teams
+it joined. Ownership still beats membership as the **default** (initData
+resolves to the owner session), but the Mini App header gains a ⇅ switcher
+when `GET /admin/api/session` reports more than one workspace:
+
+- `POST /admin/api/switch {site_id}` — the picker sends the chosen
+  workspace's site id (or `null` for "my own business"). Identity comes from
+  the signed session cookie (either role); the TARGET role is re-verified
+  from D1 — account ownership for the owner session, live premium membership
+  for the member session (`m.` cookie pinned to that site).
+- A removed member or a downgraded team cannot be switched into (403), and
+  an unrelated site id gets the same 403 as a removed membership — no
+  existence oracle. Switching grants nothing Telegram itself wouldn't grant
+  via initData; the cookie HMAC domains are unchanged.
+- The response mirrors the session shape (role, site_id, business_name,
+  member_name, workspaces) so the client enters the new workspace directly.
 
 ## Operational
 
