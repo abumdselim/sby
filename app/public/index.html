@@ -61,6 +61,7 @@
   .card h3 { font-size: 16px; margin-bottom: 8px; }
   .card p { color: var(--muted); font-size: 14px; }
   .card .big-icon { font-size: 22px; margin-bottom: 12px; }
+  .card .who { margin-top: 12px; font-size: 13px; color: var(--muted); }
   table.why { width: 100%; border-collapse: collapse; font-size: 14px; }
   table.why th, table.why td { text-align: left; padding: 12px; border-bottom: 1px solid var(--border); }
   table.why th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .4px; }
@@ -87,7 +88,7 @@
   <div class="hero">
     <div>
       <h1>Your website's chat, <span>in your Telegram.</span></h1>
-      <p class="sub">Visitors click a button on your site. Their message lands in Telegram instantly. Reply right under the notification — your answer appears in their chat window in under a second.</p>
+      <p class="sub">Visitors click your chat button, their message lands in your Telegram, your reply lands in their browser.</p>
       <div class="btnrow">
         <a class="big" href="/admin/">Add Standby to your site</a>
         <a class="ghost" href="#how">How it works</a>
@@ -141,10 +142,25 @@
     </table>
   </section>
 
+  <section class="alt">
+    <h2>Early users</h2>
+    <p class="lead">Real quotes only — these slots fill as the first sites go live.</p>
+    <div class="cards">
+      <div class="card">
+        <p>“[REPLACE WITH REAL QUOTE — never ship fake quotes]”</p>
+        <p class="who"><b>[REPLACE WITH REAL NAME — first user]</b> · [REPLACE WITH REAL ROLE]</p>
+      </div>
+      <div class="card">
+        <p>“[REPLACE WITH REAL QUOTE — never ship fake quotes]”</p>
+        <p class="who"><b>[REPLACE WITH REAL NAME — second user]</b> · [REPLACE WITH REAL ROLE]</p>
+      </div>
+    </div>
+  </section>
+
   <section class="alt honest">
     <h2>Free-tier honesty</h2>
     <p>Standby runs entirely on the Cloudflare free tier: <b>100,000 Worker requests/day</b>, <b>5M D1 rows read + 100k rows written/day</b>, 1,000 KV writes/day (we keep KV read-mostly), Durable Objects with hibernation so open sockets cost ~nothing.</p>
-    <p>Realistic planning capacity is on the order of <b>~10,000 messages/day</b> across your sites — the binding limit is D1 rows-written (indexes bill as rows too). If you outgrow it, the escape hatch is one $5/month bill line, not a re-architecture.</p>
+    <p>Measured by our load test: <b>~5,300 full conversations/day or ~11,100 visitor messages/day</b> before the binding limit (D1 rows-written — indexes bill as rows too; 9 rows per message, 19 per round-trip, measured on the real write path). If you outgrow it, the escape hatch is one $5/month bill line, not a re-architecture.</p>
   </section>
 
   <footer>

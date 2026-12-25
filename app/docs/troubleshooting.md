@@ -22,6 +22,24 @@ Offline hours are UTC. `23:00-07:00` means 11 PM–7 AM UTC. Adjust in the custo
 **Visitor sees “You're sending fast — take a breath.”**
 Rate limits: 10 messages/minute, 100/hour, 1000/day per visitor, plus 3 in the first 30 seconds of a new session. They auto-clear; nothing to fix.
 
+**The widget's panel doesn't open on my site (or opens blank).**
+Your site's Content-Security-Policy is blocking the iframe. The panel loads from your Standby deployment origin — allow it: `frame-src https://try.standby.im;` (and `script-src` for `widget.js`). If you set `frame-ancestors` very strictly, that affects the reverse direction and is not involved here. Test by temporarily removing the CSP header on one page.
+
+**I changed the color/greeting but the widget still shows the old one.**
+The customizer's preview renders the live config; the embed on your site fetches config at panel-open. A normal reload refreshes it — if your host caches JSON aggressively, hard-refresh or check that a proxy isn't caching `/api/chat/bootstrap` (it carries `set-cookie`, so CDNs should skip it).
+
+**“Reconnecting…” chip stays on for a long time.**
+The chip shows while the WebSocket retries. It is cosmetic — messages still flow via the poll fallback — and it disappears on the next successful push. If it never clears at all, a proxy on your host may be stripping the `Upgrade` header; the chat still works through polling.
+
+**The CSV export only downloaded part of my customers.**
+It doesn't truncate: the export is server-paged at 2,000 rows per page and streams until done. A very large customer base takes proportionally longer (and reads — not writes — D1). If a download stopped mid-file, just re-run it; it's a fresh read.
+
+**Telegram shows “429: Too Many Requests” on the bot.**
+Telegram paces bots at 1 message/second per chat; Standby queues sends behind that, and a Telegram-wide 429 uses the `retry_after` it sent. If you see sustained 429s, they're coming from another tool using the same bot token — give each tool its own bot (or let Standby's shared bot serve the site and keep your token for your other tool).
+
+**How do I move off Standby (or export everything)?**
+Nothing is locked in. Your data is three tables (`visitors`, `sessions`, `chat_messages`) in your own D1: `npx wrangler d1 execute standby-db --remote --command "SELECT * FROM chat_messages" --json`. CSV export from the dashboard covers customers. Then: delete the snippet, dashboard-delete each site (drops webhooks + cascades data), and if you're done with the deployment: `wrangler delete`, `wrangler d1 delete standby-db`, `wrangler kv namespace delete`, plus `deleteWebhook` on the bot if you brought your own.
+
 **I want a fresh start.**
 Dashboard → site → Delete. This removes the webhook, then cascades: config, sessions, messages, visitors, outbox rows. Sites can be re-added immediately.
 

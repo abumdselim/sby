@@ -102,7 +102,10 @@ async function drainOutbox(env: Env): Promise<void> {
 }
 
 /** Per-site daily rollup in ONE upsert per site — never per message, never KV
- *  (1,000 writes/day cap). CSV/exports count as D1 rows-read on read paths. */
+ *  (1,000 writes/day cap). The DO UPDATE carries a change guard: ticks where
+ *  nothing changed write zero rows (otherwise 1,440 no-op upserts/day/site
+ *  burned ~2,880 rows of the D1 write budget — the load test caught this).
+ *  CSV/exports count as D1 rows-read on read paths. */
 async function rollupStats(env: Env): Promise<void> {
   const day = nowIso().slice(0, 10);
   const sites = await env.DB.prepare(`SELECT id FROM sites`).all<{ id: string }>();
@@ -122,7 +125,10 @@ async function rollupStats(env: Env): Promise<void> {
       env.DB.prepare(
         `INSERT INTO message_stats (site_id, day, inbound, outbound, replies) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(site_id, day) DO UPDATE SET
-           inbound = excluded.inbound, outbound = excluded.outbound, replies = excluded.replies`,
+           inbound = excluded.inbound, outbound = excluded.outbound, replies = excluded.replies
+         WHERE message_stats.inbound != excluded.inbound
+            OR message_stats.outbound != excluded.outbound
+            OR message_stats.replies != excluded.replies`,
       ).bind(s.id, day, agg?.inbound ?? 0, agg?.outbound ?? 0, agg?.replies ?? 0),
     );
   }

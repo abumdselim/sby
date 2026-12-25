@@ -10,7 +10,8 @@ This repo contains the full documentation set **and the built product**:
   Object classes + static assets) implementing the widget, visitor API,
   Telegram reply router, owner dashboard, and outbox. Deployed live at
   **https://try.standby.im** (dashboard: `/admin/`). Build log:
-  `app/WORKLOG.md`; runbook: `app/docs/troubleshooting.md`.
+  `app/WORKLOG.md`; runbook: `app/docs/troubleshooting.md`; launch plan:
+  `app/docs/launch-runbook.md`.
 - The folders below are the documentation it was built from.
 
 ## Folder Map
@@ -59,10 +60,12 @@ This repo contains the full documentation set **and the built product**:
 - Storage: D1 (source of truth), KV (read cache only), Durable Objects
   (WebSocket hibernation + rate counters).
 - Telegram Bot API is the only external dependency.
-- Runs entirely on the Cloudflare free tier at target scale
-  (~10,000 messages/day planning ceiling — the D1 rows-written quota
-  binds before Worker requests; the only publishable capacity number
-  is the one the P5 load test measures).
+- Runs entirely on the Cloudflare free tier at target scale. Capacity is
+  **measured, not modeled**: the synthetic load test (`app/tests/load.test.ts`)
+  runs the real handlers against real D1 and audits the live schema —
+  **9 rows_written per visitor message, 19 per full round-trip**, so the
+  D1 free-tier cap of 100k rows_written/day buys **~5,300 round-trips/day
+  (~11,100 visitor messages/day); your workload varies**.
 
 ---
 Generated December 2026 · Standby Engineering Series v2.1 (third-party security & capacity audit applied)

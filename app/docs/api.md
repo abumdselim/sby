@@ -1,0 +1,96 @@
+# Standby — HTTP API Reference
+
+Base URL: your deployment origin (e.g. `https://try.standby.im`).
+All bodies are JSON; every response carries `ok: true` or
+`ok: false, error: { code, message }` (+ `retryAfterMs` when rate-limited).
+No API keys exist by design — visitors are identified by signed cookies and
+owners by a signed session cookie.
+
+## Visitor API (used by the widget)
+
+### `GET /api/chat/bootstrap?site_key=KEY`
+Config + history for the panel. Sets an HMAC-signed `standby_session`
+cookie (HttpOnly, 30 days) when no session exists yet — the session row is
+created lazily on first send.
+```json
+{ "ok": true, "greeting": "Hi!", "color": "#1B7CF7", "position": "bottom-right",
+  "offline": false, "session_id": "…", "visitor_name": null, "history": [] }
+```
+
+### `POST /api/chat`
+Send a visitor message. Idempotent by `client_message_id` (same id → same row, no duplicate).
+```json
+{ "site_key": "KEY", "session_id": "…", "client_message_id": "uuid",
+  "name": "optional", "text": "hello", "page_url": "https://…" }
+```
+- `website` is a **honeypot** — any value → `{ok:true, delivered:false, silent:true}`, nothing stored.
+- Success: `{ "ok": true, "message_id": "…", "created_at": "…", "delivered": true, "session_id": "…" }`
+  (`delivered:false` = notification queued in the outbox, still durable).
+- Owner's daily quota exhausted: `200` with `soft_fail: true` (stored, not notified).
+- Rate limits → `429`, `error.code = "rate_limited"`, plus `retryAfterMs`.
+
+### `GET /api/chat/poll?site_key=KEY&after=ISO`
+Messages for the signed session after a cursor (max 25). The widget calls
+this adaptively (5 s → 40 s backoff, paused while hidden) — it is not a fixed
+schedule, on purpose (request budget).
+
+### `GET /api/ws?site_key=KEY&session_id=…`
+WebSocket upgrade → the session's `SessionRoom` Durable Object. Events push
+owner replies and status ticks; reconnect replays missed events exactly-once.
+After two failed upgrades the widget falls back to poll for that page load.
+
+## Webhooks (Telegram → Standby)
+
+### `POST /api/telegram-shared-webhook`
+The deployment bot's single webhook. Header
+`X-Telegram-Bot-Api-Secret-Token: <SHARED_WEBHOOK_SECRET>`; tenant scope is
+the chat id itself. `/start <site_key>` claims a site; replies route by the
+anchor they're sent under.
+
+### `POST /api/telegram-webhook/<site_key>`
+Per-site webhook for bring-your-own-bot sites. Same secret-token scheme,
+per-site secret. Both webhooks **always return 200** to Telegram (dedupe and
+backoff are handled internally).
+
+## Owner API (dashboard SPA)
+
+Cookie-authenticated (`standby_admin`, HMAC-signed, 7 days); every
+site-scoped call verifies ownership server-side — another owner's id
+returns 404, not 403 (no existence leaks).
+
+| Route | Purpose |
+|---|---|
+| `POST /admin/api/login` `{handle}` | sends magic link (3/10 min per network) |
+| `GET /admin/auth?token=…` | consumes link, sets cookie, redirects |
+| `GET /admin/api/session` / `POST /admin/api/logout` | who am I / sign out |
+| `POST /admin/api/sites` `{domain, token?}` | create site (empty token = shared bot) |
+| `POST /admin/api/sites/:id/verify-webhook` | register per-site webhook + mint start link |
+| `GET /admin/api/wizard/:id/status` | claim polling for the wizard |
+| `GET /admin/api/sites` | list sites (redacted token previews only) |
+| `PATCH /admin/api/sites/:id/config` | greeting/color/position/offline/domain/active |
+| `PATCH /admin/api/sites/:id/toggle` | pause / resume |
+| `POST /admin/api/sites/:id/reset-connection` | rotate webhook secret + re-register |
+| `DELETE /admin/api/sites/:id` | remove webhook, cascade all data |
+| `GET /admin/api/customers` | search + paginate visitors |
+| `GET /admin/api/customers.csv` | full export (server-paged at 2,000 rows) |
+| `GET /admin/api/customers/:id/sessions` | a visitor's sessions |
+| `GET /admin/api/sessions` | all sessions for a site |
+| `GET /admin/api/sessions/:id/messages` | transcript |
+| `POST /admin/api/sessions/:id/reply` | dashboard reply (same fan-out as Telegram) |
+
+## Operational
+
+- `GET /api/health` → `{ "ok": true, "db": true, "ts": "…" }` — point any
+  uptime monitor here.
+- Cron `*/1 * * * *`: outbox drain, stats rollup, 7-day dedupe prune.
+
+## Rate limits (enforced in Durable Objects, never KV)
+
+| Scope | Limit |
+|---|---|
+| per session | 10 messages/minute, 100/hour, 1000/day |
+| per session birth | 3 messages in the first 30 s |
+| per IP (hashed, per site) | 30 messages/minute |
+| login attempts | 3 per 10 min per network |
+| message length | 2,000 chars client cap, 3,500 server cap |
+| owner quota | 3 sites, 1,000 visitor messages/day (soft) |
