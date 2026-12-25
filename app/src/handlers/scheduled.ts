@@ -12,7 +12,7 @@ import { markDelivered, markAttemptFailed, MAX_ATTEMPTS } from '../lib/outbox';
 
 const DRAIN_BATCH = 100;
 
-interface PendingRow {
+export interface PendingRow {
   id: string;
   site_id: string;
   session_id: string;
@@ -21,6 +21,13 @@ interface PendingRow {
   last_error: string | null;
   created_at: string;
   member_chat_id: number | null; // set → a TEAM member's copy (fan-out)
+}
+
+/** The site columns a delivery attempt needs (drain SELECT joins these in). */
+export interface PendingRowWithSite extends PendingRow {
+  telegram_bot_token: string | null;
+  is_shared: number;
+  owner_chat_id: number | null;
 }
 
 export async function runScheduledTick(env: Env): Promise<void> {
@@ -39,63 +46,73 @@ async function drainOutbox(env: Env): Promise<void> {
      ORDER BY p.created_at ASC LIMIT ?`,
   )
     .bind(now, MAX_ATTEMPTS, DRAIN_BATCH)
-    .all<PendingRow & { telegram_bot_token: string | null; is_shared: number; owner_chat_id: number | null }>();
+    .all<PendingRowWithSite>();
   if (rows.results.length === 0) return;
 
   for (const row of rows.results) {
-    // TEAM member copy: deliver to member_chat_id with its own anchor.
-    if (row.member_chat_id !== null) {
-      await drainMemberCopy(env, row);
-      continue;
+    await attemptPendingRow(env, row);
+  }
+}
+
+/** ONE delivery attempt for a single outbox row — the shared engine of the
+ *  cron drain AND the owner's dashboard one-click replay (Pass 7), so a
+ *  manual replay can never diverge from what the cron would have done:
+ *  member copies re-verify membership+plan, unclaimed sites keep their
+ *  gentle cadence (24 h park), and a failure keeps the backoff schedule.
+ *  Idle for free sites: this runs only when a row exists. */
+export async function attemptPendingRow(env: Env, row: PendingRowWithSite): Promise<void> {
+  // TEAM member copy: deliver to member_chat_id with its own anchor.
+  if (row.member_chat_id !== null) {
+    await drainMemberCopy(env, row);
+    return;
+  }
+  if (!row.is_shared && !row.telegram_bot_token) {
+    // Bring-your-own-bot site deleted mid-flight: park it.
+    await markAttemptFailed(env.DB, row.id, row.attempts, 'site gone');
+    return;
+  }
+  if (row.owner_chat_id === null) {
+    // Unclaimed site: retry at a gentle cadence (5 min) so the message
+    // lands soon after the owner presses Start; park after 24 h so the
+    // row stays dashboard-visible instead of silently dropped.
+    if (Date.parse(row.created_at) < Date.now() - 24 * 3600 * 1000) {
+      await markAttemptFailed(env.DB, row.id, MAX_ATTEMPTS - 1, 'site unclaimed 24h');
+    } else {
+      await env.DB.prepare(
+        `UPDATE pending_notifications SET next_attempt_at = ?, last_error = 'site unclaimed' WHERE id = ?`,
+      )
+        .bind(new Date(Date.now() + 5 * 60 * 1000).toISOString(), row.id)
+        .run();
     }
-    if (!row.is_shared && !row.telegram_bot_token) {
-      // Bring-your-own-bot site deleted mid-flight: park it.
-      await markAttemptFailed(env.DB, row.id, row.attempts, 'site gone');
-      continue;
+    return;
+  }
+  try {
+    const token = row.is_shared
+      ? env.AUTH_BOT_TOKEN
+      : await openSecret(env.MASTER_SECRET, row.telegram_bot_token!);
+    const msg = await loadPendingMessage(env, row.chat_message_id);
+    if (!msg) {
+      await markDelivered(env.DB, row.id); // message deleted; nothing to send
+      return;
     }
-    if (row.owner_chat_id === null) {
-      // Unclaimed site: retry at a gentle cadence (5 min) so the message
-      // lands soon after the owner presses Start; park after 24 h so the
-      // row stays dashboard-visible instead of silently dropped.
-      if (Date.parse(row.created_at) < Date.now() - 24 * 3600 * 1000) {
-        await markAttemptFailed(env.DB, row.id, MAX_ATTEMPTS - 1, 'site unclaimed 24h');
-      } else {
-        await env.DB.prepare(
-          `UPDATE pending_notifications SET next_attempt_at = ?, last_error = 'site unclaimed' WHERE id = ?`,
-        )
-          .bind(new Date(Date.now() + 5 * 60 * 1000).toISOString(), row.id)
-          .run();
-      }
-      continue;
+    const r = await sendOwnerNotification(
+      token,
+      row.owner_chat_id,
+      msg.display_name ?? 'Visitor',
+      msg.page_url,
+      msg.text,
+      msg.created_at,
+    );
+    if (r.ok && r.messageId) {
+      await env.DB.batch([
+        env.DB.prepare(`UPDATE chat_messages SET telegram_message_id = ? WHERE id = ?`).bind(r.messageId, row.chat_message_id),
+        env.DB.prepare(`DELETE FROM pending_notifications WHERE id = ?`).bind(row.id),
+      ]);
+    } else {
+      await markAttemptFailed(env.DB, row.id, row.attempts, r.error ?? 'send failed', r.retryAfter);
     }
-    try {
-      const token = row.is_shared
-        ? env.AUTH_BOT_TOKEN
-        : await openSecret(env.MASTER_SECRET, row.telegram_bot_token!);
-      const msg = await loadPendingMessage(env, row.chat_message_id);
-      if (!msg) {
-        await markDelivered(env.DB, row.id); // message deleted; nothing to send
-        continue;
-      }
-      const r = await sendOwnerNotification(
-        token,
-        row.owner_chat_id,
-        msg.display_name ?? 'Visitor',
-        msg.page_url,
-        msg.text,
-        msg.created_at,
-      );
-      if (r.ok && r.messageId) {
-        await env.DB.batch([
-          env.DB.prepare(`UPDATE chat_messages SET telegram_message_id = ? WHERE id = ?`).bind(r.messageId, row.chat_message_id),
-          env.DB.prepare(`DELETE FROM pending_notifications WHERE id = ?`).bind(row.id),
-        ]);
-      } else {
-        await markAttemptFailed(env.DB, row.id, row.attempts, r.error ?? 'send failed', r.retryAfter);
-      }
-    } catch (e) {
-      await markAttemptFailed(env.DB, row.id, row.attempts, String(e));
-    }
+  } catch (e) {
+    await markAttemptFailed(env.DB, row.id, row.attempts, String(e));
   }
 }
 

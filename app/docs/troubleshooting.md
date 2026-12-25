@@ -4,6 +4,9 @@ Two audiences: **site owners** (using the widget) and **operators** (running the
 
 ## Owners
 
+**"N notifications not delivered" on my dashboard (outbox card).**
+A visitor message reached Standby but its Telegram notification keeps failing. Nothing is lost — the message sits in the transcript — only the notification retries. Open the card on the Mini App's Home tab: each row shows the reason and two buttons. Common reasons: `Forbidden: bot was blocked by the user` (you blocked the bot — unblock it in Telegram, then **Send now**); `site unclaimed` (a message arrived before you pressed Start — press Start, it delivers automatically within ~5 min); a regenerated own-bot token (**Reset connection** on the site, then **Send now**). Retries run with exponential backoff for ~24 h; after 12 attempts the row is *parked* (shown on the card) and only replays when you tap **Send now**. **Dismiss** stops retrying one row forever — use it when the row can never deliver (visitor gone, bot blocked for good). The card disappears on its own once every row has delivered or been dismissed.
+
 **A visitor message never arrived in Telegram.**
 Check the dashboard: the site row must say **connected**, not **setup**. If it says setup, open the wizard's Start link again (shared sites: the link opens @standbyimbot with your site key — just press Start; own-bot sites: same, on your own bot). Messages that arrived while the site was unclaimed are not lost — they sit in the outbox queue and deliver after you claim (within ~5 minutes).
 

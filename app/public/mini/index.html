@@ -82,6 +82,25 @@
   .abtn.ghost { background: none; border: 1px solid var(--border); color: var(--muted); font-weight: 400; margin-left: 8px; }
   .code { font-family: ui-monospace, Menlo, monospace; background: var(--bg); border: 1px solid var(--border);
           border-radius: 9px; padding: 9px 11px; font-size: 14px; margin: 8px 0; word-break: break-all; }
+  /* outbox warning card (Pass 7) — parked notifications are never silent */
+  .obcard { background: rgba(248,113,113,.07); border: 1px solid rgba(248,113,113,.3); border-radius: 13px;
+            padding: 13px 14px; margin-bottom: 12px; cursor: pointer; }
+  .obcard .obhead { display: flex; align-items: center; gap: 11px; }
+  .obcard .obic { font-size: 20px; line-height: 1; }
+  .obcard .obmid { flex: 1; min-width: 0; }
+  .obcard .obmid b { display: block; font-size: 14px; color: #f8b4b4; }
+  .obcard .obmid span { display: block; font-size: 12px; color: var(--muted); }
+  .obrow { background: var(--card); border: 1px solid var(--border); border-radius: 13px; padding: 12px 14px; margin-bottom: 9px; }
+  .obrow .t1 { display: flex; align-items: center; gap: 8px; }
+  .obrow .t1 b { flex: 1; min-width: 0; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .obrow .snippet { color: var(--text); font-size: 12.5px; margin-top: 4px; opacity: .85; }
+  .obrow .why { color: #f8b4b4; font-size: 12px; margin-top: 4px; word-break: break-word; }
+  .obrow .meta { color: var(--muted); font-size: 11.5px; margin-top: 3px; }
+  .obrow .acts { display: flex; gap: 8px; margin-top: 10px; }
+  .obrow .acts button { border-radius: 9px; border: 0; padding: 8px 13px; font-size: 12.5px; cursor: pointer; }
+  .obrow .rbtn { background: var(--accent); color: #fff; font-weight: 600; }
+  .obrow .rbtn:disabled { opacity: .55; }
+  .obrow .dbtn { background: none; border: 1px solid var(--border) !important; color: var(--muted); }
   /* report bars */
   .bars { display: flex; align-items: flex-end; gap: 5px; height: 130px; background: var(--card);
           border: 1px solid var(--border); border-radius: 13px; padding: 14px 10px 10px; margin-top: 12px; }
@@ -146,7 +165,7 @@
 
 <script>
 (function () {
-  var state = { siteId: null, business: null, view: 'home', session: null, role: 'owner', memberName: null };
+  var state = { siteId: null, business: null, view: 'home', session: null, role: 'owner', memberName: null, obOpen: false };
   var view = document.getElementById('view');
   var tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
   var api = function (path, opts) {
@@ -304,6 +323,7 @@
       if (!b.ok) throw new Error();
       var t = b.totals || {};
       view.innerHTML =
+        '<div id="obwrap"></div>' +
         '<div class="grid">' +
         '<div class="stat"><b>' + (t.messages_today || 0) + '</b><span>messages today</span></div>' +
         '<div class="stat"><b>' + (t.total_chats || 0) + '</b><span>total chats</span></div>' +
@@ -316,7 +336,62 @@
         '<div class="mid"><b>Report</b><span>Daily messages and replies for the last 14 days</span></div></div>';
       document.getElementById('gochats').addEventListener('click', function () { switchTab('chats'); });
       document.getElementById('goreport').addEventListener('click', function () { switchTab('report'); });
+      refreshOutbox(); // owner-only warning card; healthy sites render nothing
     }).catch(function () { view.innerHTML = '<div class="empty">Could not load stats.</div>'; });
+  }
+
+  // ---- Undelivered notifications (outbox card, Pass 7) ----
+  // A notification that Telegram keeps rejecting is never silently dropped:
+  // it is counted here with its reason, and the owner can replay or dismiss
+  // it with one tap. The visitor's message is safe in history the whole
+  // time — only the notification is retried. OWNER-ONLY (members answer
+  // chats; delivery health belongs to the owner).
+  function refreshOutbox() {
+    if (state.role !== 'owner') return;
+    var wrap = document.getElementById('obwrap');
+    if (!wrap) return;
+    api('/admin/api/outbox?site_id=' + encodeURIComponent(state.siteId)).then(function (b) {
+      if (!b.ok) return;
+      var c = b.counts || { total: 0, parked: 0, retrying: 0 };
+      if (!c.total) { wrap.innerHTML = ''; return; } // healthy again — card gone
+      var html =
+        '<div class="obcard" id="obcard"><div class="obhead"><div class="obic">⚠️</div>' +
+        '<div class="obmid"><b>' + c.total + ' notification' + (c.total > 1 ? 's' : '') + ' not delivered</b>' +
+        '<span>' + (c.parked ? c.parked + ' parked · ' : '') + c.retrying + ' retrying</span></div>' +
+        '<div style="font-size:16px;color:var(--muted)">' + (state.obOpen ? '▾' : '▸') + '</div></div></div>';
+      if (state.obOpen) {
+        html += (b.pending || []).map(function (p) {
+          return '<div class="obrow">' +
+            '<div class="t1"><b>' + esc(p.visitor_name || 'Visitor') + '</b>' +
+            '<span class="badge">' + (p.parked ? 'parked' : 'retry ' + p.attempts) + '</span></div>' +
+            (p.snippet ? '<div class="snippet">' + esc(p.snippet) + '</div>' : '') +
+            '<div class="why">' + esc(p.last_error || 'delivery failed') + '</div>' +
+            '<div class="meta">to ' + esc(p.target) + ' · ' + fmtTime(p.created_at) +
+            (p.parked ? '' : ' · next try ' + fmtTime(p.next_attempt_at)) + '</div>' +
+            '<div class="acts"><button class="rbtn" data-rep="' + esc(p.id) + '">Send now</button>' +
+            '<button class="dbtn" data-dis="' + esc(p.id) + '">Dismiss</button></div></div>';
+        }).join('');
+      }
+      wrap.innerHTML = html;
+      var card = document.getElementById('obcard');
+      if (card) card.addEventListener('click', function () { state.obOpen = !state.obOpen; refreshOutbox(); });
+      wrap.querySelectorAll('[data-rep]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          btn.disabled = true; btn.textContent = 'Sending…';
+          api('/admin/api/outbox/' + encodeURIComponent(btn.getAttribute('data-rep')) + '/replay?site_id=' + encodeURIComponent(state.siteId), { method: 'POST' })
+            .then(function () { refreshOutbox(); })          // delivered → row gone; failed → fresh reason shown
+            .catch(function () { btn.disabled = false; btn.textContent = 'Send now'; });
+        });
+      });
+      wrap.querySelectorAll('[data-dis]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          btn.disabled = true;
+          api('/admin/api/outbox/' + encodeURIComponent(btn.getAttribute('data-dis')) + '/dismiss?site_id=' + encodeURIComponent(state.siteId), { method: 'POST' })
+            .then(function () { refreshOutbox(); })
+            .catch(function () { btn.disabled = false; });
+        });
+      });
+    }).catch(function () { /* the card is an alert, not a gate — stay quiet */ });
   }
 
   // ---- Chats ----

@@ -23,6 +23,8 @@ import { hmacHex, sealSecret, openSecret, redactToken, timingSafeEqual, ipHash }
 import { callBotApi, setWebhookWithSecret, getBotUsername, deleteWebhook } from '../lib/telegram';
 import { checkLimits } from '../lib/ratelimit';
 import type { RateLimiter, OwnerPusher } from '../lib/ratelimit';
+import { MAX_ATTEMPTS } from '../lib/outbox';
+import { attemptPendingRow, type PendingRowWithSite } from './scheduled';
 import { lookupConfig } from './chatApi';
 
 const ADMIN_COOKIE = 'standby_admin';
@@ -739,6 +741,108 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
       .bind(parts[1]!, site.id)
       .run();
     return jsonOk({ removed: (r.meta?.changes ?? 0) > 0 });
+  }
+
+  // ---- outbox visibility & one-click replay (Pass 7) ----
+  // The blueprint's reliability state machine: a parked notification (12
+  // failed attempts ≈ 24 h) is never silently dropped — it is counted on a
+  // dashboard card with its reason, and the owner can replay it with one
+  // tap. The visitor's message is durable in chat_messages the whole time;
+  // only the notification is retried. OWNER-ONLY (management surface, same
+  // rule as team invite/rotate): members answer chats, delivery health is
+  // the owner's concern.
+
+  // GET /admin/api/outbox?site_id= — pending notifications with reasons
+  if (head === 'outbox' && !parts[1] && method === 'GET') {
+    const site = await requireOwnedSiteOwner(request, env, url.searchParams.get('site_id') ?? '');
+    const counts = await env.DB.prepare(
+      `SELECT COUNT(*) AS total,
+              SUM(CASE WHEN attempts >= ? THEN 1 ELSE 0 END) AS parked,
+              SUM(CASE WHEN attempts < ? THEN 1 ELSE 0 END) AS retrying
+       FROM pending_notifications WHERE site_id = ?`,
+    )
+      .bind(MAX_ATTEMPTS, MAX_ATTEMPTS, site.id)
+      .first<{ total: number | null; parked: number | null; retrying: number | null }>();
+    const rows = await env.DB.prepare(
+      `SELECT p.id, p.attempts, p.next_attempt_at, p.last_error, p.created_at, p.member_chat_id,
+              substr(m.text, 1, 80) AS snippet,
+              v.display_name AS visitor_name,
+              tm.display_name AS member_name
+       FROM pending_notifications p
+       LEFT JOIN chat_messages m ON m.id = p.chat_message_id
+       LEFT JOIN sessions s ON s.id = p.session_id
+       LEFT JOIN visitors v ON v.id = s.visitor_id
+       LEFT JOIN team_members tm ON tm.site_id = p.site_id AND tm.telegram_chat_id = p.member_chat_id
+       WHERE p.site_id = ?
+       ORDER BY p.created_at ASC
+       LIMIT 50`,
+    )
+      .bind(site.id)
+      .all<{
+        id: string; attempts: number; next_attempt_at: string; last_error: string | null; created_at: string;
+        member_chat_id: number | null; snippet: string | null; visitor_name: string | null; member_name: string | null;
+      }>();
+    return jsonOk({
+      counts: {
+        total: counts?.total ?? 0,
+        parked: counts?.parked ?? 0,
+        retrying: counts?.retrying ?? 0,
+      },
+      pending: rows.results.map((r) => ({
+        id: r.id,
+        visitor_name: r.visitor_name ?? 'Visitor',
+        snippet: r.snippet ?? '',
+        attempts: r.attempts,
+        parked: r.attempts >= MAX_ATTEMPTS,
+        last_error: r.last_error,
+        next_attempt_at: r.next_attempt_at,
+        created_at: r.created_at,
+        target: r.member_chat_id === null ? 'owner' : (r.member_name ?? 'team member'),
+      })),
+    });
+  }
+
+  // POST /admin/api/outbox/:id/replay?site_id= — one-click replay: run ONE
+  // delivery attempt NOW through the same engine the cron drain uses. On
+  // success the row clears and the anchor is stored; on failure the row
+  // keeps its backoff/parked state with the fresh reason (the owner sees
+  // exactly why it still isn't going out).
+  if (head === 'outbox' && parts[1] && parts[2] === 'replay' && method === 'POST') {
+    const site = await requireOwnedSiteOwner(request, env, url.searchParams.get('site_id') ?? '');
+    const row = await env.DB.prepare(
+      `SELECT p.*, s.telegram_bot_token, s.is_shared, s.owner_chat_id
+       FROM pending_notifications p JOIN sites s ON s.id = p.site_id
+       WHERE p.id = ?`,
+    )
+      .bind(parts[1])
+      .first<PendingRowWithSite>();
+    if (!row || row.site_id !== site.id) throw new ApiError(404, 'not_found', 'no such notification');
+    await attemptPendingRow(env, row);
+    const after = await env.DB.prepare(
+      `SELECT attempts, last_error FROM pending_notifications WHERE id = ?`,
+    )
+      .bind(row.id)
+      .first<{ attempts: number; last_error: string | null }>();
+    const delivered = after === null; // row cleared = sent, or moot (message/member gone)
+    return jsonOk({
+      delivered,
+      error: delivered ? null : (after.last_error ?? 'send failed'),
+      parked: delivered ? false : after.attempts >= MAX_ATTEMPTS,
+    });
+  }
+
+  // POST /admin/api/outbox/:id/dismiss?site_id= — the owner's explicit
+  // decision to drop a notification that can never deliver (bot blocked,
+  // visitor gone). The chat message stays in history; only the retry stops.
+  if (head === 'outbox' && parts[1] && parts[2] === 'dismiss' && method === 'POST') {
+    const site = await requireOwnedSiteOwner(request, env, url.searchParams.get('site_id') ?? '');
+    const r = await env.DB.prepare(
+      `DELETE FROM pending_notifications WHERE id = ? AND site_id = ?`,
+    )
+      .bind(parts[1], site.id)
+      .run();
+    if ((r.meta?.changes ?? 0) === 0) throw new ApiError(404, 'not_found', 'no such notification');
+    return jsonOk({ dismissed: true });
   }
 
   return jsonOk({ fallback: true, path });

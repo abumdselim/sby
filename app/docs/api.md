@@ -100,7 +100,7 @@ for a premium team member) is answer-only:
 | `POST /admin/api/sessions/:id/reply` (attributed `via_member`) | `verify-webhook` · `config` · `toggle` · `reset-connection` · `DELETE sites/:id` |
 | `GET /admin/api/customers` · `GET /admin/api/customers/:id/sessions` | `GET /admin/api/wizard/status` · `GET /admin/api/customers.csv` |
 | `GET /admin/api/report` | team management (invite create/revoke, member remove) |
-| `GET /admin/api/team` (roster; the live invite is hidden) | |
+| `GET /admin/api/team` (roster; the live invite is hidden) | outbox visibility + replay/dismiss (`/admin/api/outbox*`) |
 
 A member naming any site other than their own gets 404 everywhere. Membership
 and premium plan are re-verified from D1 on **every** call — removal or a
@@ -133,6 +133,31 @@ reports `signed_in: false` (the Mini App shows the gate again).
 | `POST /admin/api/team/invite?site_id=` | issue/replaces the invite code (`tm-…`, 24 h, single use; 403 on free plan or when the team is full at owner + 9) |
 | `DELETE /admin/api/team/invite?site_id=` | revoke the live invite |
 | `DELETE /admin/api/team/:memberId?site_id=` | remove a member (fan-out + reply routing stop instantly) |
+| `GET /admin/api/outbox?site_id=` | undelivered notifications: per-row reason, attempts, parked flag, target + counts (owner-only; ≤50 rows, oldest first) |
+| `POST /admin/api/outbox/:id/replay?site_id=` | one-click replay — one delivery attempt NOW through the same engine the cron drain uses |
+| `POST /admin/api/outbox/:id/dismiss?site_id=` | drop a notification that can never deliver; the chat message stays in history |
+
+## Outbox visibility & one-click replay
+
+The reliability state machine made visible: a notification Telegram keeps
+rejecting is retried with exponential backoff for ~24 h (12 attempts), then
+**parked** — never silently dropped. Parked rows surface on the Mini App's
+**Home** tab as a warning card (`N notifications not delivered`) with each
+row's reason (`Forbidden: bot was blocked`, `site unclaimed`, …), the
+visitor, the snippet, and the delivery target (owner or team member).
+
+- **Replay** runs one delivery attempt immediately through the exact code
+  the cron drain uses — member copies re-verify membership and plan,
+  unclaimed sites keep their 5-minute cadence, and a failure leaves the row
+  on its backoff schedule with the fresh reason. Delivered → the row
+  clears and the reply anchor is stored.
+- **Dismiss** is the owner's explicit decision to stop retrying a row that
+  can never deliver (bot blocked, visitor gone). The visitor's message stays
+  in the transcript — only the notification retry stops.
+
+Owner-only (delivery health is a management surface, like team invites);
+member sessions get 403. Zero steady-state cost: the list query runs only
+while the Mini App is open, and healthy sites render no card at all.
 
 ## Operational
 

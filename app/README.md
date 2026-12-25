@@ -123,7 +123,7 @@ Dashboard settings (site → Configure): `greeting`, `accent_color`, `position` 
 ## Operations
 
 - **Health:** `GET /api/health` → `{ok, db, ts}`. Point any free uptime monitor at it.
-- **Outbox:** cron `*/1 * * * *` drains `pending_notifications` (exponential backoff, 24 h horizon; unclaimed-site messages retry at 5-min cadence until claimed, then park at 24 h).
+- **Outbox:** cron `*/1 * * * *` drains `pending_notifications` (exponential backoff, 24 h horizon; unclaimed-site messages retry at 5-min cadence until claimed, then park at 24 h). Parked rows are never silent: the Mini App's Home tab shows a warning card with each row's reason and one-tap **replay**/**dismiss** (owner-only, `GET /admin/api/outbox`).
 - **Logs:** every request prints one structured line `{route, site_id, ms, status}` — no tokens, no message text, no IPs.
 - **Measured capacity (load test):** `npm test` runs the synthetic load test (`tests/load.test.ts`) — real handlers, real D1, data-driven index audit. Measured: **9 rows_written per visitor message, 19 per full round-trip** → at D1's free-tier cap of 100k rows_written/day: **~5,300 round-trips or ~11,100 visitor messages/day, measured by our load test; your workload varies.** Counters live in DOs; KV is read-mostly.
 
@@ -138,6 +138,8 @@ Dashboard settings (site → Configure): `greeting`, `accent_color`, `position` 
 **Does my visitor need Telegram?** No. The widget is an ordinary website chat. Visitors never see, know about, or need Telegram — only the site owner does.
 
 **What happens at the limits?** Free-tier caps reset 00:00 UTC. Workers' 100k requests/day throws Error 1027 until reset; D1's 100k rows-written is the binding one (~5,300 round-trips/day, measured). The escape hatch is one $5/month plan line — see the [table](docs/self-hosting.md#leave-the-free-tier-table-exact-numbers). Owner quotas (3 sites, 1,000 messages/day) soft-fail: messages store, notifications pause.
+
+**What if Telegram is down or I blocked the bot — do messages get lost?** No. Every visitor message is committed to D1 *before* any Telegram call (commit-then-side-effect). If the notification can't go out — Telegram outage, blocked bot, unclaimed site — it retries with backoff for ~24 h and then parks on the Mini App's Home tab as a warning card showing exactly why (reason, visitor, snippet). One tap on **Send now** replays it once the cause is fixed; **Dismiss** stops retrying a row that can never deliver. The visitor's message sits in the transcript the whole time.
 
 **Can my team answer too?** Yes — that's **team answering**, the premium plan's headline feature. One business, multiple operators: the owner creates an invite link in the Mini App's **Team** tab, each colleague sends the code to the bot, and from then on everyone gets the customer notifications in their own Telegram, replying under any card reaches that exact visitor (the transcript shows who answered via `via_member`). Members open the same Mini App from their Telegram (☰ menu — signed in automatically, no password) to read chats, answer with `via_member` attribution, and see customers and the report — but never the invite, settings, or other sites. Owner + up to 9 members. On the free plan it's one owner chat per bot.
 
