@@ -6,6 +6,7 @@
 import type { Env } from './lib/types';
 import { errToResponse, jsonErr } from './lib/types';
 import { handleTelegramWebhook, handleSharedWebhook } from './handlers/telegramWebhook';
+import { handlePaymentsWebhook } from './handlers/paymentsWebhook';
 import { handleBootstrap, handleChatPost, handlePoll } from './handlers/chatApi';
 import { handleAccountsApi } from './handlers/accountsApi';
 import { handleWsUpgrade } from './handlers/wsUpgrade';
@@ -33,6 +34,11 @@ export default {
       }
       if (path === '/api/telegram-shared-webhook' && request.method === 'POST') {
         const res = await handleSharedWebhook(request, env);
+        logLine(path, null, started, res.status);
+        return res;
+      }
+      if (path === '/api/payments/webhook' && request.method === 'POST') {
+        const res = await handlePaymentsWebhook(request, env);
         logLine(path, null, started, res.status);
         return res;
       }

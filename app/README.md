@@ -27,7 +27,8 @@ app/
     handlers/
       telegramWebhook.ts     verify → dedupe → /start claim | account auth | team join | reply router (R1)
       chatApi.ts             visitor bootstrap/send/poll (idempotent, cookie sessions, lead details, team fan-out)
-      accountsApi.ts         hosted flow: register, business logo, Mini App password + initData login
+      accountsApi.ts         hosted flow: register, business logo, Mini App password + initData login, password reset
+      paymentsWebhook.ts     provider-agnostic purchase webhook (auto premium, idempotent by event id)
       wsUpgrade.ts           WebSocket upgrade → SessionRoom DO
       adminApi.ts            dashboard API: magic-link/password/initData sessions (owner + member roles), wizard, sites, customers, report, team
       scheduled.ts           cron: outbox drain (owner + team copies), stats rollup, dedupe prune
@@ -35,15 +36,16 @@ app/
     do/
       sessionRoom.ts         SessionRoom DO (hibernating WS, event log, rate windows)
       ipGuard.ts             IpGuard DO (per-IP sliding window)
-  migrations/                0001 schema · 0002 webhook+outbox · 0003 admin · 0004 login · 0005 shared bot · 0006 write-diet · 0007 accounts · 0008 team · 0009 member mini · 0010 self-service (password reset + premium codes)
+  migrations/                0001 schema · 0002 webhook+outbox · 0003 admin · 0004 login · 0005 shared bot · 0006 write-diet · 0007 accounts · 0008 team · 0009 member mini · 0010 self-service (password reset + premium codes) · 0011 payment events
   public/
     register/                hosted-flow signup (business name, logo, password)
+    reset/                   self-serve password reset (code via the shared bot)
     mini/                    Telegram Mini App dashboard (Telegram initData auto-login + password gate, member mode, Team tab)
     widget.js                embed loader (one script tag)
     widget/                  iframe chat app (vanilla JS, optional lead details)
     admin/                   dashboard SPA (hash routing, vanilla JS)
     index.html               landing · 404.html
-  tests/                     vitest suite, in-Workers runtime (110 tests incl. the load test)
+  tests/                     vitest suite, in-Workers runtime (119 tests incl. the load test)
   WORKLOG.md                 phase-by-phase build log (P0–P7 + passes 2–6)
   docs/                      getting-started · self-hosting · customizing · telegram-best-practices · api · troubleshooting · launch-runbook
 ```
@@ -87,6 +89,8 @@ npx wrangler kv namespace create CACHE     # put id into wrangler.jsonc
 npx wrangler secret put MASTER_SECRET      # openssl rand -hex 32
 npx wrangler secret put IP_PEPPER          # openssl rand -hex 32
 npx wrangler secret put AUTH_BOT_TOKEN     # a Telegram bot that DMs magic links
+npx wrangler secret put SHARED_WEBHOOK_SECRET   # openssl rand -hex 24 (shared-bot webhook)
+npx wrangler secret put PAYMENT_WEBHOOK_SECRET  # openssl rand -hex 24 (payments webhook)
 npx wrangler d1 migrations apply standby-db --remote
 npx wrangler deploy
 ```
@@ -147,7 +151,7 @@ Dashboard settings (site → Configure): `greeting`, `accent_color`, `position` 
 
 **I forgot my password — do I need the operator?** No. Open `/reset/` (or the link under the Mini App login form), enter your user ID, and a 6-digit code lands in the Telegram chat bound to that account. Enter it with a new password on the same page — you are signed in immediately. The code is stored as an HMAC, lives 15 minutes, and five wrong entries cancel it. Signed in already? Change it from **Home → 🔑 Password** (current password required).
 
-**How do I get premium without talking to anyone?** With a prepaid code: the operator mints them (`node scripts/mint-premium.mjs`), you enter the code in the Mini App's **Team** tab and the business upgrades instantly — team answering, more businesses per Telegram account. One code upgrades one business, once.
+**How do I get premium without talking to anyone?** With a prepaid code: the operator mints them (`node scripts/mint-premium.mjs`), you enter the code in the Mini App's **Team** tab and the business upgrades instantly — team answering, more businesses per Telegram account. One code upgrades one business, once. Operators can also wire a payment provider (Stripe/Paddle/Telegram Payments) to `POST /api/payments/webhook` so purchases apply themselves — see [docs/troubleshooting.md](docs/troubleshooting.md).
 
 **Do you store file contents?** There's no upload path: the widget is text-only, so nothing to store. Files sent to Telegram by the owner stay in Telegram — Standby stores only text and never proxies media.
 

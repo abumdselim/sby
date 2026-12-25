@@ -16,7 +16,8 @@
   },
   // Non-secret vars: the public host this deployment serves (used for
   // webhook URLs and embed snippets). Secrets (MASTER_SECRET, IP_PEPPER,
-  // AUTH_BOT_TOKEN) are set with `wrangler secret put`, never here.
+  // AUTH_BOT_TOKEN, SHARED_WEBHOOK_SECRET, PAYMENT_WEBHOOK_SECRET) are set
+  // with `wrangler secret put`, never here.
   "vars": {
     "WORKER_HOST": "https://try.standby.im"
   },

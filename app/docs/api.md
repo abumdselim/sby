@@ -59,6 +59,9 @@ wrong entry deletes the code, so guessing stops being useful. Rate-limited
 { "ok": true, "role": "owner", "site_id": "…", "business_name": "Rahim Store", "user_id": "sb-…", "plan": "free" }
 ```
 
+### `POST /api/payments/webhook`
+Provider-agnostic purchase confirmation (auto-premium). Header `X-Payment-Secret` must match the `PAYMENT_WEBHOOK_SECRET` Worker secret (constant-time check). Body `{event_id, user_id, note?}`: `event_id` is the provider's event/charge id **and the idempotency key**; `user_id` names the registered business the purchase upgrades. Effects: the account flips to `premium`, one ledger row lands in `payment_events`, a **pre-redeemed** code row lands in `premium_codes` (note `payment:<event_id>` — it can never be re-redeemed), and the owner gets a best-effort Telegram DM. Unknown `user_id` → `404` (the provider retries and surfaces the mapping misconfiguration). Responses: `{plan:'premium'}` | `{duplicate:true}` (provider retry) | `{already:true}` (second payment for an already-premium business — recorded, not re-applied). Any provider (Stripe/Paddle/Telegram Payments) can be wired by pointing its webhook here; only the checkout page at the provider remains. Rate limits: none — the secret is the gate, same trust level as `SHARED_WEBHOOK_SECRET`.
+
 ## Visitor API (used by the widget)
 
 ### `GET /api/chat/bootstrap?site_key=KEY`
@@ -148,8 +151,8 @@ reports `signed_in: false` (the Mini App shows the gate again).
 | `PATCH /admin/api/sites/:id/toggle` | pause / resume |
 | `POST /admin/api/sites/:id/reset-connection` | rotate webhook secret + re-register |
 | `DELETE /admin/api/sites/:id` | remove webhook, cascade all data |
-| `GET /admin/api/customers` | search + paginate visitors |
-| `GET /admin/api/customers.csv` | full export (server-paged at 2,000 rows) |
+| `GET /admin/api/customers` | search + paginate visitors (now including email/phone from the lead form) |
+| `GET /admin/api/customers.csv` | full export incl. email/phone (server-paged at 2,000 rows) |
 | `GET /admin/api/customers/:id/sessions` | a visitor's sessions |
 | `GET /admin/api/sessions` | all sessions for a site |
 | `GET /admin/api/sessions/:id/messages` | transcript (member replies carry `via_member`) |

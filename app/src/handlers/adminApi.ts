@@ -574,7 +574,7 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
     const page = Math.max(1, Number(url.searchParams.get('page') ?? 1));
     const limit = 20;
     const rows = await env.DB.prepare(
-      `SELECT v.id, v.display_name, v.first_seen, v.last_active,
+      `SELECT v.id, v.display_name, v.email, v.phone, v.first_seen, v.last_active,
         (SELECT COUNT(*) FROM chat_messages m JOIN sessions s ON s.id = m.session_id
           WHERE s.visitor_id = v.id) AS total_messages,
         (SELECT s2.page_url FROM sessions s2 WHERE s2.visitor_id = v.id
@@ -600,11 +600,13 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
       async start(controller: ReadableStreamDefaultController<Uint8Array>) {
-        controller.enqueue(encoder.encode('id,display_name,first_seen,last_active,total_messages\n'));
+        controller.enqueue(encoder.encode('id,display_name,email,phone,first_seen,last_active,total_messages\n'));
         let offset = 0;
         for (;;) {
           const rows = await env.DB.prepare(
-            `SELECT v.id, COALESCE(v.display_name, '') AS display_name, v.first_seen, v.last_active,
+            `SELECT v.id, COALESCE(v.display_name, '') AS display_name,
+              COALESCE(v.email, '') AS email, COALESCE(v.phone, '') AS phone,
+              v.first_seen, v.last_active,
               (SELECT COUNT(*) FROM chat_messages m JOIN sessions s ON s.id = m.session_id
                 WHERE s.visitor_id = v.id) AS total_messages
              FROM visitors v WHERE v.site_id = ? ORDER BY v.last_active DESC LIMIT 2000 OFFSET ?`,
@@ -613,7 +615,7 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
             .all();
           for (const r of rows.results) {
             const rr = r as Record<string, unknown>;
-            const line = [rr.id, rr.display_name, rr.first_seen, rr.last_active, rr.total_messages]
+            const line = [rr.id, rr.display_name, rr.email, rr.phone, rr.first_seen, rr.last_active, rr.total_messages]
               .map((f) => `"${String(f ?? '').replace(/"/g, '""')}"`)
               .join(',');
             controller.enqueue(encoder.encode(line + '\n'));

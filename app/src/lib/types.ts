@@ -11,6 +11,7 @@ export interface Env {
   IP_PEPPER: string; // per-site salt for IP hashing (wrangler secret)
   AUTH_BOT_TOKEN: string; // deployment shared/auth bot — magic links + shared sites
   SHARED_WEBHOOK_SECRET: string; // X-Telegram-Bot-Api-Secret-Token for /api/telegram-shared-webhook
+  PAYMENT_WEBHOOK_SECRET: string; // X-Payment-Secret for /api/payments/webhook (auto premium)
   WORKER_HOST?: string; // e.g. https://try.standby.im (set in deploy)
 }
 

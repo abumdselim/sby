@@ -35,7 +35,7 @@ The customizer's preview renders the live config; the embed on your site fetches
 The chip shows while the WebSocket retries. It is cosmetic — messages still flow via the poll fallback — and it disappears on the next successful push. If it never clears at all, a proxy on your host may be stripping the `Upgrade` header; the chat still works through polling.
 
 **The CSV export only downloaded part of my customers.**
-It doesn't truncate: the export is server-paged at 2,000 rows per page and streams until done. A very large customer base takes proportionally longer (and reads — not writes — D1). If a download stopped mid-file, just re-run it; it's a fresh read.
+It doesn't truncate: the export is server-paged at 2,000 rows per page and streams until done. A very large customer base takes proportionally longer (and reads — not writes — D1). If a download stopped mid-file, just re-run it; it's a fresh read. Columns include the name plus the email/phone the visitor volunteered in the widget's contact-details form.
 
 **Telegram shows “429: Too Many Requests” on the bot.**
 Telegram paces bots at 1 message/second per chat; Standby queues sends behind that, and a Telegram-wide 429 uses the `retry_after` it sent. If you see sustained 429s, they're coming from another tool using the same bot token — give each tool its own bot (or let Standby's shared bot serve the site and keep your token for your other tool).
@@ -88,6 +88,12 @@ node scripts/mint-premium.mjs 3 --note "invoice 1042" --remote
 # without --remote it only prints the codes + SQL (dry run)
 ```
 `premium_codes`: `code` (`pm-…`), `redeemed_by`/`redeemed_at` (one use), `revoked_at` (set it to kill an unredeemed code). Redeeming is owner-only and one code upgrades one business, once — two businesses racing the same code produce one winner.
+
+**Connecting a payment provider (auto-premium).** The webhook receiver is deployed; wiring a provider is configuration only:
+```bash
+npx wrangler secret put PAYMENT_WEBHOOK_SECRET      # openssl rand -hex 24
+```
+Then point the provider's webhook at `https://try.standby.im/api/payments/webhook` with the header `X-Payment-Secret: <that secret>`, and map the purchase to the buyer's Standby `user_id` (`sb-…`) — e.g. collect the user id on your checkout page and put it in the event payload `{event_id, user_id, note?}`. Providers retry webhooks; `event_id` is the dedupe key, so replays are acked (`duplicate:true`) and never double-apply. `404` responses mean the `user_id` mapping is wrong (fix it — the provider will retry). Manual fallback is always available: mint a code (above) and send it to the buyer. Ledger: `payment_events` (one row per accepted payment) + the pre-redeemed row in `premium_codes` carrying `payment:<event_id>` in its note. The secret carries upgrade authority — rotate it the same way as `SHARED_WEBHOOK_SECRET`.
 
 **Upgrading / downgrading a plan.** The normal path is a premium code (above). For a manual fix: `UPDATE accounts SET plan = 'premium' WHERE user_id = 'sb-…'` (run via `npx wrangler d1 execute standby-db --remote --command "…"`). Effects: premium lifts the one-Telegram-one-business rule and enables team answering (existing `team_members` rows take effect immediately). Downgrading pauses team features on the next message — no cleanup required, members stay listed for when the plan returns.
 

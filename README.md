@@ -8,9 +8,12 @@ This repo contains the full documentation set **and the built product**:
 
 - **`app/` — the application**: one Cloudflare Worker (D1 + KV + 2 Durable
   Object classes + static assets) implementing the widget, visitor API,
-  Telegram reply router, owner dashboard, and outbox. Deployed live at
-  **https://try.standby.im** (dashboard: `/admin/`). Build log:
-  `app/WORKLOG.md`; runbook: `app/docs/troubleshooting.md`; launch plan:
+  Telegram reply router, outbox, hosted registration (`/register/` → user ID
+  → Mini App dashboard), team answering (premium), self-serve password reset,
+  and premium codes with a payment-provider webhook. Deployed live at
+  **https://try.standby.im** (register: `/register/`, Mini App: `/mini/`,
+  legacy dashboard: `/admin/`). Build log: `app/WORKLOG.md`; runbook:
+  `app/docs/troubleshooting.md`; launch plan:
   `app/docs/launch-runbook.md`.
 - The folders below are the documentation it was built from.
 
@@ -68,4 +71,4 @@ This repo contains the full documentation set **and the built product**:
   (~11,100 visitor messages/day); your workload varies**.
 
 ---
-Generated December 2026 · Standby Engineering Series v2.1 (third-party security & capacity audit applied)
+Generated December 2026 · Standby Engineering Series v2.2 (v2.1 + the shipped passes — hosted accounts, team answering, Mini App, self-serve accounts; see `app/WORKLOG.md`)

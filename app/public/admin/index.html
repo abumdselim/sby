@@ -55,6 +55,15 @@
   .swatch { width: 34px; height: 34px; border-radius: 50%; cursor: pointer; border: 3px solid transparent; }
   .swatch.on { border-color: #E6EDF7; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  /* outbox card (Pass 10 — parity with the Mini App) */
+  #obcard { border-color: rgba(250,204,21,.35); }
+  #obcard h2 { color: #fbbf24; }
+  .obrow { border-top: 1px solid var(--border); padding: 10px 0 2px; font-size: 14px; }
+  .obrow b { display: block; }
+  .obmeta { color: var(--muted); font-size: 12.5px; display: block; margin: 2px 0 6px; }
+  .obsnip { font-size: 13px; margin: 4px 0; }
+  .obacts { display: flex; gap: 8px; }
+  .obacts .btn { margin-top: 0; }
 </style>
 </head>
 <body>
@@ -358,6 +367,36 @@
       document.getElementById('convos').addEventListener('click', function () {
         location.hash = '#/customers/' + id;
       });
+
+      // Undelivered notifications (outbox card — Pass 10 brings the Mini App's
+      // Pass 7 card to this dashboard; healthy sites render nothing).
+      api('outbox?site_id=' + encodeURIComponent(id)).then(function (ob) {
+        if (!ob.ok || !ob.counts || !ob.counts.total) return;
+        var rows = (ob.pending || []).map(function (p) {
+          return '<div class="obrow"><b>' + esc(p.visitor_name || 'Visitor') +
+            '</b><span class="obmeta">' + (p.parked ? 'parked' : 'retry ' + p.attempts) +
+            ' · ' + esc(p.last_error || 'delivery failed') + ' · to ' + esc(p.target) + '</span>' +
+            (p.snippet ? '<div class="obsnip">' + esc(p.snippet) + '</div>' : '') +
+            '<span class="obacts"><button class="btn ghost" data-rep="' + esc(p.id) + '">Send now</button>' +
+            '<button class="btn ghost" data-dis="' + esc(p.id) + '">Dismiss</button></span></div>';
+        }).join('');
+        main.insertAdjacentHTML('afterbegin',
+          '<div class="card" id="obcard"><h2>⚠ ' + ob.counts.total + ' notification' + (ob.counts.total > 1 ? 's' : '') + ' not delivered</h2>' +
+          '<p class="hint">' + (ob.counts.parked ? ob.counts.parked + ' parked · ' : '') + ob.counts.retrying +
+          ' retrying — the messages are safe in history, only the Telegram notification retries.</p>' + rows + '</div>');
+        document.getElementById('obcard').addEventListener('click', function (ev) {
+          var btn = ev.target.closest('button[data-rep], button[data-dis]');
+          if (!btn) return;
+          btn.disabled = true;
+          var isRep = btn.hasAttribute('data-rep');
+          var pid = isRep ? btn.getAttribute('data-rep') : btn.getAttribute('data-dis');
+          api('outbox/' + encodeURIComponent(pid) + '/' + (isRep ? 'replay' : 'dismiss') + '?site_id=' + encodeURIComponent(id), { method: 'POST', body: '{}' })
+            .then(function (r2) {
+              if (r2.ok) sitePage([id]); else btn.disabled = false;
+            })
+            .catch(function () { btn.disabled = false; });
+        });
+      });
     });
   }
 
@@ -378,14 +417,19 @@
     api('customers?site_id=' + encodeURIComponent(siteId)).then(function (b) {
       if (!b.ok) { render('<div class="card"><p class="hint">' + esc((b.error && b.error.message) || 'failed') + '</p></div>'); return; }
       var rows = (b.customers || []).map(function (c) {
-        return '<tr><td>' + esc(c.display_name || 'Visitor') + '</td><td>' + esc(c.total_messages) + '</td>' +
+        var contact = c.email
+          ? '<a href="mailto:' + esc(c.email) + '">' + esc(c.email) + '</a>'
+          : (c.phone ? '' : '—');
+        if (c.phone) contact += (c.email ? '<br>' : '') + '<a href="tel:' + esc(c.phone) + '">' + esc(c.phone) + '</a>';
+        return '<tr><td>' + esc(c.display_name || 'Visitor') + '</td><td>' + contact + '</td>' +
+          '<td>' + esc(c.total_messages) + '</td>' +
           '<td>' + esc((c.last_active || '').slice(0, 10)) + '</td>' +
           '<td><a href="#" data-v="' + esc(c.id) + '" class="sess">sessions</a></td></tr>';
       }).join('');
       render(
         '<div class="card"><h2>Customers</h2>' +
         '<div class="actions"><a class="btn ghost" href="/admin/api/customers.csv?site_id=' + encodeURIComponent(siteId) + '">Export CSV</a></div><br>' +
-        (rows ? '<table><tr><th>Name</th><th>Msgs</th><th>Last active</th><th></th></tr>' + rows + '</table>'
+        (rows ? '<table><tr><th>Name</th><th>Contact</th><th>Msgs</th><th>Last active</th><th></th></tr>' + rows + '</table>'
               : '<p class="hint">No customers yet.</p>') +
         '</div>');
       main.querySelectorAll('a.sess').forEach(function (a) {
