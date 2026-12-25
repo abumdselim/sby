@@ -146,8 +146,9 @@
 
 <script>
 (function () {
-  var state = { siteId: null, business: null, view: 'home', session: null };
+  var state = { siteId: null, business: null, view: 'home', session: null, role: 'owner', memberName: null };
   var view = document.getElementById('view');
+  var tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
   var api = function (path, opts) {
     return fetch(path, opts).then(function (r) {
       return r.json().then(function (b) {
@@ -167,16 +168,64 @@
   };
   var initials = function (n) { return (n || '?').trim().charAt(0).toUpperCase() || '?'; };
 
-  // ---- boot: existing session? ----
-  api('/admin/api/session').then(function (b) {
-    if (b && b.signed_in) return loadSites();
-    showLogin();
-  }).catch(function () { showLogin(); });
+  // ---- boot: Telegram initData login → cookie session → password gate ----
+  // Opened from Telegram, initData is a fresh Telegram-signed identity: the
+  // server validates the HMAC and issues an owner session (a bound owner) or
+  // an answer-only member session (a premium team member).
+  function boot() {
+    if (tg && tg.initData) {
+      fetch('/api/mini/initdata', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ init_data: tg.initData }),
+      })
+        .then(function (r) { return r.json().then(function (b) { return { status: r.status, body: b }; }); })
+        .then(function (r) {
+          if (typeof tg.ready === 'function') tg.ready();
+          if (typeof tg.expand === 'function') tg.expand();
+          if (r.body && r.body.ok) { enterWith(r.body); return; }
+          // Not linked / bad signature: continue to the cookie check, then
+          // the password gate with the server's message shown there.
+          var msg = r.body && r.body.error ? r.body.error.message : null;
+          restoreSession(msg);
+        })
+        .catch(function () { restoreSession(); });
+      return;
+    }
+    restoreSession();
+  }
 
-  function showLogin() {
+  /** Restore a live cookie session: members re-enter directly (their site
+   *  lives inside the signed cookie); owners re-enter via their sites. */
+  function restoreSession(initErr) {
+    api('/admin/api/session').then(function (b) {
+      if (b && b.signed_in) {
+        if (b.role === 'member') { enterWith({ role: 'member', site_id: b.site_id, business_name: b.business_name, member_name: b.member_name }); return; }
+        if (b.site_id) { enterWith({ role: 'owner', site_id: b.site_id, business_name: b.business_name, plan: b.plan }); return; }
+        return loadSites();
+      }
+      showLogin(initErr);
+    }).catch(function () { showLogin(initErr); });
+  }
+
+  function showLogin(notice) {
     document.getElementById('boot').hidden = true;
     document.getElementById('dash').hidden = true;
     document.getElementById('login').hidden = false;
+    if (notice) {
+      var err = document.getElementById('lerr');
+      err.textContent = notice;
+      err.style.display = 'block';
+    }
+  }
+
+  /** Enter the dashboard with an explicit role (owner or member). */
+  function enterWith(info) {
+    state.role = info.role === 'member' ? 'member' : 'owner';
+    state.siteId = info.site_id;
+    state.business = info.business_name;
+    state.memberName = info.member_name || null;
+    enterDashboard();
   }
 
   document.getElementById('lform').addEventListener('submit', function (ev) {
@@ -201,9 +250,8 @@
           err.style.display = 'block';
           return;
         }
-        state.siteId = r.body.site_id;
-        state.business = r.body.business_name;
-        enterDashboard();
+        state.role = 'owner';
+        enterWith(r.body);
       })
       .catch(function () {
         btn.disabled = false; btn.textContent = 'Sign in';
@@ -226,6 +274,9 @@
     document.getElementById('login').hidden = true;
     document.getElementById('dash').hidden = false;
     document.getElementById('hname').textContent = state.business || 'Business';
+    document.getElementById('hsub').textContent = state.role === 'member'
+      ? 'Team member — answering chats'
+      : 'Standby dashboard';
     render();
   }
 
@@ -304,7 +355,7 @@
           '<div class="t">' + fmtTime(m.created_at) + (m.via_member ? ' · via ' + esc(m.via_member) : '') + '</div></div>';
       }).join('');
       view.innerHTML = head + '<div class="transcript">' + msgs + '</div>' +
-        '<div class="replyrow"><input id="replytext" maxlength="2000" placeholder="Reply as ' + esc(state.business || 'owner') + '…">' +
+        '<div class="replyrow"><input id="replytext" maxlength="2000" placeholder="Reply as ' + esc(state.role === 'member' ? (state.memberName || 'member') : (state.business || 'owner')) + '…">' +
         '<button id="replysend">➤</button></div>';
       document.getElementById('back').addEventListener('click', function () { renderChats(); });
       var send = function () {
@@ -377,12 +428,20 @@
   }
 
   // ---- Team ----
+  // Members see the roster read-only (the server also hides the live invite
+  // from them); only the owner gets invite + remove controls.
   function renderTeam() {
     api('/admin/api/team?site_id=' + encodeURIComponent(state.siteId)).then(function (b) {
       if (!b.ok) throw new Error();
+      var isMember = state.role === 'member';
       var html = '';
+      if (isMember) {
+        html += '<div class="teamcard"><h3>🫂 ' + esc(state.memberName || 'Team member') + '</h3>' +
+          '<p>You answer this business\'s customers from here and from Telegram. Only the owner can invite or remove people.</p></div>';
+      }
       if (b.plan !== 'premium') {
         view.innerHTML =
+          html +
           '<div class="teamcard"><h3>🫂 Team answering</h3>' +
           '<p>One business, many operators: everyone on your team gets the customer messages in their own Telegram, and each reply goes straight to that visitor. Up to ' + (b.member_limit || 9) + ' members plus you.</p>' +
           '<div class="code" style="text-align:center">⭐ Premium feature</div>' +
@@ -395,26 +454,28 @@
       // owner + members
       html += '<div class="item" style="cursor:default"><div class="avatar">👤</div>' +
         '<div class="mid"><b>' + esc((b.owner && b.owner.handle) || 'Owner') + '</b>' +
-        '<span>you</span><span class="tag gold">Owner</span></div></div>';
+        '<span>' + (isMember ? 'the business owner' : 'you') + '</span><span class="tag gold">Owner</span></div></div>';
       (b.members || []).forEach(function (m) {
         html += '<div class="item" style="cursor:default"><div class="avatar">' + esc(initials(m.display_name)) + '</div>' +
           '<div class="mid"><b>' + esc(m.display_name || 'Member') + '</b>' +
           '<span>joined ' + fmtTime(m.joined_at) + '</span><span class="tag">Member</span></div>' +
-          '<button class="xbtn" data-rm="' + esc(m.id) + '">Remove</button></div>';
+          (isMember ? '' : '<button class="xbtn" data-rm="' + esc(m.id) + '">Remove</button>') + '</div>';
       });
-      var inv = b.invite;
-      html += '<div class="teamcard" style="margin-top:12px"><h3>➕ Invite a team member</h3>' +
-        '<p>Send them the link — they press Start and every customer message arrives in their Telegram too. One use, 24 hours.</p>';
-      if (inv) {
-        html += '<div class="code">' + esc(inv.code) + '</div>' +
-          (inv.deep_link ? '<a class="abtn" style="display:block;text-align:center;text-decoration:none" href="' + esc(inv.deep_link) + '">Open invite in Telegram</a>' : '') +
-          '<div style="margin-top:9px"><button class="abtn" id="copyinv">Copy code</button>' +
-          '<button class="abtn ghost" id="revinv">Revoke</button></div>' +
-          '<p style="margin-top:8px">Expires ' + fmtTime(inv.expires_at) + '</p>';
-      } else {
-        html += '<button class="abtn" id="mkinv">Create invite link</button>';
+      if (!isMember) {
+        var inv = b.invite;
+        html += '<div class="teamcard" style="margin-top:12px"><h3>➕ Invite a team member</h3>' +
+          '<p>Send them the link — they press Start and every customer message arrives in their Telegram too. One use, 24 hours.</p>';
+        if (inv) {
+          html += '<div class="code">' + esc(inv.code) + '</div>' +
+            (inv.deep_link ? '<a class="abtn" style="display:block;text-align:center;text-decoration:none" href="' + esc(inv.deep_link) + '">Open invite in Telegram</a>' : '') +
+            '<div style="margin-top:9px"><button class="abtn" id="copyinv">Copy code</button>' +
+            '<button class="abtn ghost" id="revinv">Revoke</button></div>' +
+            '<p style="margin-top:8px">Expires ' + fmtTime(inv.expires_at) + '</p>';
+        } else {
+          html += '<button class="abtn" id="mkinv">Create invite link</button>';
+        }
+        html += '</div>';
       }
-      html += '</div>';
       view.innerHTML = html;
       view.querySelectorAll('[data-rm]').forEach(function (btn) {
         btn.addEventListener('click', function () {
@@ -455,6 +516,8 @@
     });
     render();
   }
+
+  boot();
 })();
 </script>
 </body>

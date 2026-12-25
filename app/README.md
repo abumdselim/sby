@@ -27,24 +27,24 @@ app/
     handlers/
       telegramWebhook.ts     verify → dedupe → /start claim | account auth | team join | reply router (R1)
       chatApi.ts             visitor bootstrap/send/poll (idempotent, cookie sessions, lead details, team fan-out)
-      accountsApi.ts         hosted flow: register, business logo, Mini App password login
+      accountsApi.ts         hosted flow: register, business logo, Mini App password + initData login
       wsUpgrade.ts           WebSocket upgrade → SessionRoom DO
-      adminApi.ts            dashboard API: magic-link + password sessions, wizard, sites, customers, report, team
+      adminApi.ts            dashboard API: magic-link/password/initData sessions (owner + member roles), wizard, sites, customers, report, team
       scheduled.ts           cron: outbox drain (owner + team copies), stats rollup, dedupe prune
       health.ts              GET /api/health
     do/
       sessionRoom.ts         SessionRoom DO (hibernating WS, event log, rate windows)
       ipGuard.ts             IpGuard DO (per-IP sliding window)
-  migrations/                0001 schema · 0002 webhook+outbox · 0003 admin · 0004 login · 0005 shared bot · 0006 write-diet · 0007 accounts · 0008 team
+  migrations/                0001 schema · 0002 webhook+outbox · 0003 admin · 0004 login · 0005 shared bot · 0006 write-diet · 0007 accounts · 0008 team · 0009 member mini
   public/
     register/                hosted-flow signup (business name, logo, password)
-    mini/                    Telegram Mini App dashboard (password gate, Team tab)
+    mini/                    Telegram Mini App dashboard (Telegram initData auto-login + password gate, member mode, Team tab)
     widget.js                embed loader (one script tag)
     widget/                  iframe chat app (vanilla JS, optional lead details)
     admin/                   dashboard SPA (hash routing, vanilla JS)
     index.html               landing · 404.html
-  tests/                     vitest suite, in-Workers runtime (66 tests incl. the load test)
-  WORKLOG.md                 phase-by-phase build log (P0–P7 + passes 2–5)
+  tests/                     vitest suite, in-Workers runtime (77 tests incl. the load test)
+  WORKLOG.md                 phase-by-phase build log (P0–P7 + passes 2–6)
   docs/                      getting-started · self-hosting · customizing · telegram-best-practices · api · troubleshooting · launch-runbook
 ```
 
@@ -54,13 +54,14 @@ The default path for owners on this deployment:
 
 1. **Register** at `/register/` — business name, logo (auto-resized, stored in D1), optional contact, and a password. The account + its site (shared-bot) are created at once and a **user ID** (`sb-…`) is issued.
 2. **Authenticate in the bot** — send the user ID to @standbyimbot (bare message or `/start sb-…`). The binding writes `accounts.telegram_user_id/chat_id` and `sites.owner_chat_id` atomically; the bot replies with the branded welcome (logo photo + **📊 Open dashboard** button) and installs the Mini App as the chat's ☰ menu button.
-3. **Mini App** (`/mini/`) — password gate (`POST /api/mini/login` verifies PBKDF2 and issues the SAME signed admin session the magic link uses), then chat counts, chat history + reply, daily reports, and every visitor's name/email/phone.
+3. **Mini App** (`/mini/`) — opened from Telegram it signs in automatically (`POST /api/mini/initdata` validates Telegram's WebApp HMAC — no password); in a browser the password gate applies (`POST /api/mini/login`, PBKDF2). Then chat counts, chat history + reply, daily reports, and every visitor's name/email/phone.
 
 Rules:
 
 - **One Telegram account ↔ one business on the free plan** (enforced in the auth path); `plan='premium'` lifts it — multiple businesses per Telegram account, and **team answering**: one business, multiple operators (owner + up to 9 members).
+- **Team members open the Mini App too** (premium): the join welcome installs the dashboard in their ☰ menu, and the initData login issues an answer-only member session — chats, customers, report, roster; replies carry `via_member`. Membership + plan are re-verified on every request, so removal or downgrade pauses a member instantly. Ownership beats membership: a Telegram account running its own business sees its own dashboard.
 - A user ID already bound to another chat can never be re-bound (anti-hijack, same rule as site claims).
-- Abuse guards: registration 3/hour/IP, Mini App logins 5/10min/IP, passwords PBKDF2-SHA256 (100k iterations) — never stored or logged in plaintext.
+- Abuse guards: registration 3/hour/IP, Mini App password logins 5/10min/IP (initData logins 30/10min/IP — one per app launch), passwords PBKDF2-SHA256 (100k iterations) — never stored or logged in plaintext.
 - Visitors can volunteer name/email/phone in the widget ("＋ Contact details") — stored on the visitor row, shown in dashboards and transcripts.
 
 ## The one invariant (R1)
@@ -138,7 +139,7 @@ Dashboard settings (site → Configure): `greeting`, `accent_color`, `position` 
 
 **What happens at the limits?** Free-tier caps reset 00:00 UTC. Workers' 100k requests/day throws Error 1027 until reset; D1's 100k rows-written is the binding one (~5,300 round-trips/day, measured). The escape hatch is one $5/month plan line — see the [table](docs/self-hosting.md#leave-the-free-tier-table-exact-numbers). Owner quotas (3 sites, 1,000 messages/day) soft-fail: messages store, notifications pause.
 
-**Can my team answer too?** Yes — that's **team answering**, the premium plan's headline feature. One business, multiple operators: the owner creates an invite link in the Mini App's **Team** tab, each colleague sends the code to the bot, and from then on everyone gets the customer notifications in their own Telegram, replying under any card reaches that exact visitor (the transcript shows who answered via `via_member`). Owner + up to 9 members. On the free plan it's one owner chat per bot; the dashboard reply box remains a same-account fallback.
+**Can my team answer too?** Yes — that's **team answering**, the premium plan's headline feature. One business, multiple operators: the owner creates an invite link in the Mini App's **Team** tab, each colleague sends the code to the bot, and from then on everyone gets the customer notifications in their own Telegram, replying under any card reaches that exact visitor (the transcript shows who answered via `via_member`). Members open the same Mini App from their Telegram (☰ menu — signed in automatically, no password) to read chats, answer with `via_member` attribution, and see customers and the report — but never the invite, settings, or other sites. Owner + up to 9 members. On the free plan it's one owner chat per bot.
 
 **Do you store file contents?** There's no upload path: the widget is text-only, so nothing to store. Files sent to Telegram by the owner stay in Telegram — Standby stores only text and never proxies media.
 

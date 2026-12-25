@@ -3,6 +3,8 @@
 // Tokens appear only as parameters and are redacted (first6+last4) in any
 // preview. The webhook secret never appears in any log line.
 
+import { timingSafeEqual } from './crypto';
+
 export interface TgResponse<T> {
   ok: boolean;
   result?: T;
@@ -145,4 +147,72 @@ export async function deleteWebhook(token: string): Promise<TgResponse<boolean>>
 export async function getBotUsername(token: string): Promise<string | null> {
   const r = await callBotApi<{ username: string }>('getMe', token, {});
   return r.ok && r.result ? r.result.username : null;
+}
+
+/** The Telegram user carried by a Mini App session, or null when the data is
+ *  not Telegram-signed. */
+export interface WebAppUser {
+  id: number;
+  username: string | null;
+  first_name: string | null;
+}
+
+/** Validate a Telegram Mini App `initData` string (WebApp spec):
+ *    secret_key = HMAC-SHA256(key="WebAppData", message=<bot token>)
+ *    hash       = HMAC-SHA256(key=secret_key, message=data_check_string)
+ *  where data_check_string is every field except `hash`, sorted by key, as
+ *  `key=value` lines joined with \n. The signature key IS the shared bot
+ *  token, so no new secret exists to manage. Freshness: auth_date within the
+ *  last 24 h (Mini Apps open fresh data on every launch) and not more than 5
+ *  minutes in the future (clock skew). */
+export async function validateWebAppInitData(
+  botToken: string,
+  initData: string,
+  nowMs: number = Date.now(),
+): Promise<WebAppUser | null> {
+  const params = new URLSearchParams(initData);
+  const hash = params.get('hash');
+  if (!hash || hash.length > 128) return null;
+  const authDate = Number(params.get('auth_date'));
+  if (!Number.isFinite(authDate) || authDate <= 0) return null;
+  if (authDate < nowMs / 1000 - 24 * 3600) return null; // stale
+  if (authDate > nowMs / 1000 + 300) return null; // far-future (clock skew)
+
+  // data_check_string: ALL received fields except `hash` (the only field that
+  // cannot validate itself), sorted by key, `key=value` joined with \n.
+  const pairs: string[] = [];
+  for (const [k, v] of [...params.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
+    if (k === 'hash') continue;
+    pairs.push(`${k}=${v}`);
+  }
+  const dataCheckString = pairs.join('\n');
+
+  const enc = new TextEncoder();
+  const secretKey = await crypto.subtle.importKey(
+    'raw',
+    enc.encode('WebAppData'),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const secret = await crypto.subtle.sign('HMAC', secretKey, enc.encode(botToken));
+  const hmacKey = await crypto.subtle.importKey('raw', secret, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const computed = Array.from(
+    new Uint8Array(await crypto.subtle.sign('HMAC', hmacKey, enc.encode(dataCheckString))),
+    (x) => x.toString(16).padStart(2, '0'),
+  ).join('');
+  if (!(await timingSafeEqual(computed, hash))) return null;
+
+  let user: { id?: unknown; username?: unknown; first_name?: unknown } = {};
+  try {
+    user = JSON.parse(params.get('user') ?? '{}') as typeof user;
+  } catch {
+    return null;
+  }
+  if (typeof user.id !== 'number' || !Number.isInteger(user.id) || user.id <= 0) return null;
+  return {
+    id: user.id,
+    username: typeof user.username === 'string' ? user.username.slice(0, 64) : null,
+    first_name: typeof user.first_name === 'string' ? user.first_name.slice(0, 64) : null,
+  };
 }

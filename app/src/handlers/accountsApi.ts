@@ -5,6 +5,9 @@
 //                               header and Telegram sendPhoto both use it)
 //   POST /api/mini/login      {user_id, password} → admin session cookie
 //                             (Mini App dashboard gate)
+//   POST /api/mini/initdata   {init_data} → Telegram-signed WebApp login:
+//                             a bound owner gets the owner session, a premium
+//                             team member gets a member (answer-only) session
 //
 // One registered account = one business = one site (is_shared=1). The
 // Telegram binding is NOT done here — the owner sends the user ID inside the
@@ -14,9 +17,10 @@
 import type { Env, AccountRow } from '../lib/types';
 import { ApiError, jsonOk, newId, newSiteKey, newAccountUserId, ACCOUNT_USER_ID_RE, nowIso } from '../lib/types';
 import { hashPassword, verifyPassword, ipHash } from '../lib/crypto';
+import { validateWebAppInitData } from '../lib/telegram';
 import { checkLimits } from '../lib/ratelimit';
 import type { RateLimiter } from '../lib/ratelimit';
-import { issueAdminCookie } from './adminApi';
+import { issueAdminCookie, issueMemberCookie } from './adminApi';
 
 const LOGO_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 const LOGO_MAX_CHARS = 96_000; // ~70 KB binary — client resizes to ≤192 px
@@ -144,6 +148,7 @@ export async function handleAccountsApi(request: Request, env: Env, path: string
     // Same signed session the magic-link flow issues → every /admin/api/*
     // endpoint (owner-scoped) works for the Mini App unchanged.
     const res = jsonOk({
+      role: 'owner',
       site_id: account.site_id,
       business_name: account.business_name,
       user_id: account.user_id,
@@ -151,6 +156,89 @@ export async function handleAccountsApi(request: Request, env: Env, path: string
     });
     res.headers.append('set-cookie', await issueAdminCookie(env, account.telegram_user_id));
     return res;
+  }
+
+  // ---- POST /api/mini/initdata ----
+  // Telegram Mini App login: the client posts Telegram.WebApp.initData; the
+  // HMAC (keyed by the shared bot token — Telegram's WebApp spec) proves the
+  // Telegram user id. No password, no oracle: the signature is either valid
+  // or it is not.
+  if (path === '/api/mini/initdata' && method === 'POST') {
+    // The signature is unforgeable, so this is CPU-abuse control only:
+    // 30 opens / 10 min / IP (one request per Mini App launch).
+    const ip = request.headers.get('cf-connecting-ip') ?? '0.0.0.0';
+    const ipKey = await ipHash(env.IP_PEPPER, ip);
+    const guard = env.IP_GUARD.get(env.IP_GUARD.idFromName(`initdata:${ipKey}`)) as unknown as RateLimiter;
+    const rl = await checkLimits(guard, 'initdata', [{ limit: 30, windowMs: 10 * 60_000 }]);
+    if (!rl.allowed) throw new ApiError(429, 'rate_limited', 'Too many attempts; wait a few minutes', rl.retryAfterMs);
+
+    const body = (await request.json().catch(() => null)) as { init_data?: string } | null;
+    const initData = body?.init_data ?? '';
+    if (!initData || initData.length > 4096) throw new ApiError(400, 'bad_request', 'init_data required');
+
+    const tgUser = await validateWebAppInitData(env.AUTH_BOT_TOKEN, initData);
+    if (!tgUser) throw new ApiError(401, 'unauthorized', 'This did not come from Telegram — open the dashboard from the bot');
+
+    // Resolution order: OWNERSHIP beats membership. A Telegram account that
+    // runs its own business gets its own dashboard, even if it also joined a
+    // colleague's team (they still answer that team from Telegram).
+
+    // 1. A bound REGISTERED owner → the full owner session.
+    const account = await env.DB.prepare(`SELECT * FROM accounts WHERE telegram_user_id = ?`)
+      .bind(tgUser.id)
+      .first<AccountRow>();
+    if (account) {
+      const res = jsonOk({
+        role: 'owner',
+        site_id: account.site_id,
+        business_name: account.business_name,
+        user_id: account.user_id,
+        plan: account.plan,
+      });
+      res.headers.append('set-cookie', await issueAdminCookie(env, tgUser.id));
+      return res;
+    }
+
+    // 2. A legacy per-bot site owner (magic-link crowd) → owner session on
+    //    their first site.
+    const owned = await env.DB.prepare(
+      `SELECT id, domain FROM sites WHERE owner_telegram_user_id = ? ORDER BY created_at ASC LIMIT 1`,
+    )
+      .bind(tgUser.id)
+      .first<{ id: string; domain: string | null }>();
+    if (owned) {
+      const res = jsonOk({ role: 'owner', site_id: owned.id, business_name: owned.domain ?? 'Your business' });
+      res.headers.append('set-cookie', await issueAdminCookie(env, tgUser.id));
+      return res;
+    }
+
+    // 3. A live premium team member → the answer-only member session,
+    //    pinned to the one site they joined.
+    const member = await env.DB.prepare(
+      `SELECT m.site_id, m.display_name, a.business_name
+       FROM team_members m JOIN accounts a ON a.site_id = m.site_id
+       WHERE m.telegram_user_id = ? AND a.plan = 'premium'
+       ORDER BY m.joined_at ASC LIMIT 1`,
+    )
+      .bind(tgUser.id)
+      .first<{ site_id: string; display_name: string | null; business_name: string }>();
+    if (member) {
+      const res = jsonOk({
+        role: 'member',
+        site_id: member.site_id,
+        business_name: member.business_name,
+        member_name: member.display_name ?? 'member',
+      });
+      res.headers.append('set-cookie', await issueMemberCookie(env, tgUser.id, member.site_id));
+      return res;
+    }
+
+    // 4. Nobody: a clear next step, and nothing about which businesses exist.
+    throw new ApiError(
+      403,
+      'forbidden',
+      'This Telegram account is not linked to a business yet. Register at /register/ — or ask the owner for a team invite.',
+    );
   }
 
   throw new ApiError(404, 'not_found', 'no such route');

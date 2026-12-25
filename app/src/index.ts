@@ -65,10 +65,12 @@ export default {
       }
 
       // Group B2 — hosted-service accounts: register, business logo,
-      // Mini App password login (public, abuse-guarded inside the handler)
+      // Mini App password login + Telegram initData login (public,
+      // abuse-guarded inside the handler)
       if (
         (path === '/api/register' && request.method === 'POST') ||
         (path === '/api/mini/login' && request.method === 'POST') ||
+        (path === '/api/mini/initdata' && request.method === 'POST') ||
         (/^\/api\/logo\//.test(path) && request.method === 'GET')
       ) {
         const res = await handleAccountsApi(request, env, path);

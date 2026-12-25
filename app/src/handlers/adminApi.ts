@@ -5,6 +5,13 @@
 // NO site bot connected can always sign in. Site bots carry customer chats
 // and are never mixed with auth traffic.
 //
+// TWO SESSION ROLES (Pass 6): an OWNER session (magic link, Mini App
+// password, or initData for a bound account owner) is the full dashboard.
+// A MEMBER session (initData for a premium team member) is answer-only:
+// chats, customers, report — never settings, sites, or team management.
+// Membership + plan are re-verified on EVERY request, so removal or a
+// downgrade pauses the member instantly (same rule as the Telegram path).
+//
 // Ownership is derived from the signed session cookie → telegram_user_id →
 // sites. A site_id from the client is NEVER trusted, only verified against
 // ownership (requireOwnedSite). Cross-owner access returns 404, not 403 —
@@ -23,10 +30,20 @@ const SESSION_DAYS = 7;
 const HANDLE_RE = /^@[a-zA-Z][a-zA-Z0-9_]{4,30}$/;
 const BOT_TOKEN_RE = /^[0-9]+:[A-Za-z0-9_-]{30,}$/;
 
+/** A signed dashboard session. Owners act on every site they own; a member
+ *  is pinned to the ONE site they joined (the site id is inside the signed
+ *  cookie, so a member cannot even name another site into scope). */
+export interface AdminSession {
+  tgUserId: number;
+  role: 'owner' | 'member';
+  siteId: string | null; // members only — from the signed cookie
+}
+
 // ---- auth ----
 
 /** Signed admin-session cookie for a telegram_user_id (7 days). Shared by
- *  the magic-link consume path and the Mini App password login. */
+ *  the magic-link consume path, the Mini App password login, and the
+ *  initData login for bound owners. */
 export async function issueAdminCookie(env: Env, tgUserId: number): Promise<string> {
   const until = Date.now() + SESSION_DAYS * 24 * 3600 * 1000;
   const payload = `${tgUserId}.${until}`;
@@ -34,41 +51,102 @@ export async function issueAdminCookie(env: Env, tgUserId: number): Promise<stri
   return `${ADMIN_COOKIE}=${encodeURIComponent(payload + '.' + sig)}; Path=/; Max-Age=${SESSION_DAYS * 24 * 3600}; HttpOnly; Secure; SameSite=Lax`;
 }
 
-export async function readAdminSession(request: Request, env: Env): Promise<number | null> {
+/** Signed MEMBER cookie: `m.<tgUserId>.<siteId>.<until>` — a separate HMAC
+ *  domain (`member:`), so an owner signature can never be replayed as a
+ *  member payload and vice versa. Answer-only scope, same 7-day ceiling. */
+export async function issueMemberCookie(env: Env, tgUserId: number, siteId: string): Promise<string> {
+  const until = Date.now() + SESSION_DAYS * 24 * 3600 * 1000;
+  const payload = `m.${tgUserId}.${siteId}.${until}`;
+  const sig = await hmacHex(env.MASTER_SECRET, `member:${payload}`);
+  return `${ADMIN_COOKIE}=${encodeURIComponent(payload + '.' + sig)}; Path=/; Max-Age=${SESSION_DAYS * 24 * 3600}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+export async function readAdminSession(request: Request, env: Env): Promise<AdminSession | null> {
   const raw = request.headers.get('cookie') ?? '';
   const m = /(?:^|;\s*)standby_admin=([^;]+)/.exec(raw);
   if (!m) return null;
   const decoded = decodeURIComponent(m[1]!);
   const parts = decoded.split('.');
-  if (parts.length !== 3) return null;
-  const tgUserId = Number(parts[0]);
-  const until = Number(parts[1]);
-  const sig = parts[2]!;
-  if (!tgUserId || !until || until < Date.now()) return null;
-  const expect = await hmacHex(env.MASTER_SECRET, `admin:${tgUserId}.${until}`);
-  if (!(await timingSafeEqual(sig, expect))) return null;
-  return tgUserId;
+  if (parts.length === 3) {
+    // owner payload: <tgUserId>.<until>.<sig>
+    const tgUserId = Number(parts[0]);
+    const until = Number(parts[1]);
+    const sig = parts[2]!;
+    if (!tgUserId || !until || until < Date.now()) return null;
+    const expect = await hmacHex(env.MASTER_SECRET, `admin:${tgUserId}.${until}`);
+    if (!(await timingSafeEqual(sig, expect))) return null;
+    return { tgUserId, role: 'owner', siteId: null };
+  }
+  if (parts.length === 5 && parts[0] === 'm') {
+    // member payload: m.<tgUserId>.<siteId>.<until>.<sig>
+    const tgUserId = Number(parts[1]);
+    const siteId = parts[2]!;
+    const until = Number(parts[3]);
+    const sig = parts[4]!;
+    if (!tgUserId || !siteId || !until || until < Date.now()) return null;
+    const expect = await hmacHex(env.MASTER_SECRET, `member:m.${tgUserId}.${siteId}.${until}`);
+    if (!(await timingSafeEqual(sig, expect))) return null;
+    return { tgUserId, role: 'member', siteId };
+  }
+  return null;
 }
 
-async function requireAdmin(request: Request, env: Env): Promise<number> {
-  const id = await readAdminSession(request, env);
-  if (id === null) throw new ApiError(401, 'unauthorized', 'sign in required');
-  return id;
+async function requireAdmin(request: Request, env: Env): Promise<AdminSession> {
+  const s = await readAdminSession(request, env);
+  if (s === null) throw new ApiError(401, 'unauthorized', 'sign in required');
+  return s;
+}
+
+/** Owner-only gate for management endpoints (sites, config, team admin,
+ *  wizard). Members get a 403 naming what they can do instead. */
+async function requireOwner(request: Request, env: Env): Promise<number> {
+  const s = await requireAdmin(request, env);
+  if (s.role !== 'owner') {
+    throw new ApiError(403, 'member_forbidden', 'Team members answer chats — settings and team management stay with the owner');
+  }
+  return s.tgUserId;
 }
 
 /** Ownership derived from the session — never from a client-supplied site_id.
  *  Sites are OWNED at creation (owner_telegram_user_id from the session);
  *  the /start claim later binds the chat id. Unclaimed sites still belong
- *  to their creator, so the wizard works before Start is pressed. */
+ *  to their creator, so the wizard works before Start is pressed.
+ *
+ *  MEMBER sessions: the site id must equal the one inside their signed
+ *  cookie (a member naming ANY other site gets a plain 404), and membership
+ *  + premium plan are re-verified from D1 on every call — removal or
+ *  downgrade pauses access instantly. */
 async function requireOwnedSite(request: Request, env: Env, siteId: string): Promise<SiteRow> {
-  const tgUserId = await requireAdmin(request, env);
+  const session = await requireAdmin(request, env);
+  if (session.role === 'member') {
+    if (!session.siteId || session.siteId !== siteId) throw new ApiError(404, 'not_found', 'no such site');
+    const member = await env.DB.prepare(
+      `SELECT 1 AS x FROM team_members m JOIN accounts a ON a.site_id = m.site_id
+       WHERE m.site_id = ? AND m.telegram_user_id = ? AND a.plan = 'premium'`,
+    )
+      .bind(siteId, session.tgUserId)
+      .first<{ x: number }>();
+    if (!member) {
+      throw new ApiError(403, 'member_forbidden', 'Your team access was removed or the plan changed — ask the business owner');
+    }
+    const site = await env.DB.prepare(`SELECT * FROM sites WHERE id = ?`).bind(siteId).first<SiteRow>();
+    if (!site) throw new ApiError(404, 'not_found', 'no such site');
+    return site;
+  }
   const site = await env.DB.prepare(
     `SELECT * FROM sites WHERE id = ? AND owner_telegram_user_id = ?`,
   )
-    .bind(siteId, tgUserId)
+    .bind(siteId, session.tgUserId)
     .first<SiteRow>();
   if (!site) throw new ApiError(404, 'not_found', 'no such site'); // 404, not 403
   return site;
+}
+
+/** Owner-only variant: management endpoints never admit member sessions,
+ *  even for the member's own site. */
+async function requireOwnedSiteOwner(request: Request, env: Env, siteId: string): Promise<SiteRow> {
+  await requireOwner(request, env);
+  return requireOwnedSite(request, env, siteId);
 }
 
 // ---- route table ----
@@ -159,14 +237,45 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
     return new Response(null, { status: 302, headers });
   }
 
-  // GET /admin/api/session
+  // GET /admin/api/session — who is signed in (the Mini App restores its
+  // UI from this on reopen: role, site scope, business name)
   if (head === 'session' && method === 'GET') {
-    const id = await readAdminSession(request, env);
-    if (id === null) return jsonOk({ signed_in: false });
+    const s = await readAdminSession(request, env);
+    if (s === null) return jsonOk({ signed_in: false });
+    if (s.role === 'member') {
+      const row = await env.DB.prepare(
+        `SELECT m.display_name, a.business_name, a.plan, s.id AS site_id
+         FROM team_members m JOIN accounts a ON a.site_id = m.site_id JOIN sites s ON s.id = m.site_id
+         WHERE m.site_id = ? AND m.telegram_user_id = ? AND a.plan = 'premium'`,
+      )
+        .bind(s.siteId, s.tgUserId)
+        .first<{ display_name: string | null; business_name: string; plan: string; site_id: string }>();
+      if (!row) return jsonOk({ signed_in: false }); // removed/downgraded: behave as logged out
+      return jsonOk({
+        signed_in: true,
+        role: 'member',
+        site_id: row.site_id,
+        business_name: row.business_name,
+        member_name: row.display_name ?? 'member',
+        plan: row.plan,
+      });
+    }
     const u = await env.DB.prepare(`SELECT handle FROM admin_users WHERE telegram_user_id = ?`)
-      .bind(id)
+      .bind(s.tgUserId)
       .first<{ handle: string }>();
-    return jsonOk({ signed_in: true, handle: u?.handle ?? null });
+    const acct = await env.DB.prepare(
+      `SELECT site_id, business_name, plan, user_id FROM accounts WHERE telegram_user_id = ?`,
+    )
+      .bind(s.tgUserId)
+      .first<{ site_id: string; business_name: string; plan: string; user_id: string }>();
+    return jsonOk({
+      signed_in: true,
+      handle: u?.handle ?? null,
+      role: 'owner',
+      site_id: acct?.site_id ?? null,
+      business_name: acct?.business_name ?? null,
+      plan: acct?.plan ?? null,
+    });
   }
 
   // POST /admin/api/logout
@@ -182,7 +291,7 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
   // No bot_token → shared-bot site (the deployment bot serves it; the owner
   // just presses Start). With bot_token → bring-your-own-bot site.
   if (head === 'sites' && method === 'POST') {
-    const tgUserId = await requireAdmin(request, env);
+    const tgUserId = await requireOwner(request, env);
     const body = (await request.json().catch(() => null)) as { bot_token?: string } | null;
     const botToken = body?.bot_token ?? '';
     const shared = !botToken;
@@ -238,7 +347,7 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
   // webhook carries every tenant, keyed by chat id. The claim link targets
   // the shared bot with the site key as the /start payload.
   if (head === 'sites' && parts[1] && parts[2] === 'verify-webhook' && method === 'POST') {
-    const site = await requireOwnedSite(request, env, parts[1]!);
+    const site = await requireOwnedSiteOwner(request, env, parts[1]!);
     const startToken = (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, '').slice(0, 26);
 
     if (site.is_shared) {
@@ -277,7 +386,7 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
 
   // PATCH /admin/api/sites/:id/config — wizard step c + customizer
   if (head === 'sites' && parts[1] && parts[2] === 'config' && method === 'PATCH') {
-    const site = await requireOwnedSite(request, env, parts[1]!);
+    const site = await requireOwnedSiteOwner(request, env, parts[1]!);
     const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
     if (!body) throw new ApiError(400, 'bad_request', 'bad body');
     const cur = await lookupConfig(env, site.id);
@@ -299,7 +408,7 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
 
   // GET /admin/api/wizard/status?site=...
   if (head === 'wizard' && parts[1] === 'status' && method === 'GET') {
-    const site = await requireOwnedSite(request, env, url.searchParams.get('site') ?? '');
+    const site = await requireOwnedSiteOwner(request, env, url.searchParams.get('site') ?? '');
     return jsonOk({
       claimed: site.owner_chat_id !== null,
       bot: site.owner_chat_id !== null ? 'connected' : 'waiting',
@@ -309,7 +418,7 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
 
   // GET /admin/api/sites — list
   if (head === 'sites' && !parts[1] && method === 'GET') {
-    const tgUserId = await requireAdmin(request, env);
+    const tgUserId = await requireOwner(request, env);
     const rows = await env.DB.prepare(
       `SELECT id, site_key, domain, is_active, created_at, owner_chat_id,
         (SELECT COUNT(*) FROM chat_messages m WHERE m.site_id = sites.id AND m.created_at >= datetime('now', '-7 day')) AS week_count
@@ -322,7 +431,7 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
 
   // PATCH /admin/api/sites/:id/toggle — active toggle
   if (head === 'sites' && parts[1] && parts[2] === 'toggle' && method === 'PATCH') {
-    const site = await requireOwnedSite(request, env, parts[1]!);
+    const site = await requireOwnedSiteOwner(request, env, parts[1]!);
     const next = site.is_active ? 0 : 1;
     await env.DB.batch([
       env.DB.prepare(`UPDATE sites SET is_active = ? WHERE id = ?`).bind(next, site.id),
@@ -333,7 +442,7 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
 
   // POST /admin/api/sites/:id/reset-connection — rotate webhook_secret + re-register
   if (head === 'sites' && parts[1] && parts[2] === 'reset-connection' && method === 'POST') {
-    const site = await requireOwnedSite(request, env, parts[1]!);
+    const site = await requireOwnedSiteOwner(request, env, parts[1]!);
     const token = await openSecret(env.MASTER_SECRET, site.telegram_bot_token!);
     const secret = Array.from(crypto.getRandomValues(new Uint8Array(24)), (x) => x.toString(16).padStart(2, '0')).join('');
     const r = await setWebhookWithSecret(token, host(env, request), site.site_key, secret);
@@ -344,7 +453,7 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
 
   // DELETE /admin/api/sites/:id — full clean removal
   if (head === 'sites' && parts[1] && method === 'DELETE') {
-    const site = await requireOwnedSite(request, env, parts[1]!);
+    const site = await requireOwnedSiteOwner(request, env, parts[1]!);
     const token = await openSecret(env.MASTER_SECRET, site.telegram_bot_token!);
     await deleteWebhook(token).catch(() => undefined);
     await env.DB.prepare(`DELETE FROM sites WHERE id = ?`).bind(site.id).run(); // cascades
@@ -382,7 +491,7 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
   // GET /admin/api/customers.csv?site_id — streamed, server-paged at 2,000 rows
   if (head === 'customers.csv' && method === 'GET') {
     const siteId = url.searchParams.get('site_id') ?? '';
-    await requireOwnedSite(request, env, siteId);
+    await requireOwnedSiteOwner(request, env, siteId);
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
       async start(controller: ReadableStreamDefaultController<Uint8Array>) {
@@ -468,9 +577,11 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
     return jsonOk({ messages: rows.results, session: sess, visitor: v });
   }
 
-  // POST /admin/api/sessions/:id/reply — dashboard reply (first-class)
+  // POST /admin/api/sessions/:id/reply — dashboard reply (first-class).
+  // A MEMBER session replies with via_member attribution, exactly like a
+  // member's Telegram reply.
   if (head === 'sessions' && parts[1] && parts[2] === 'reply' && method === 'POST') {
-    await requireAdmin(request, env);
+    const session = await requireAdmin(request, env);
     const sess = await env.DB.prepare(`SELECT * FROM sessions WHERE id = ?`)
       .bind(parts[1]!)
       .first<SessionRow>();
@@ -480,18 +591,28 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
     const text = (body?.text ?? '').trim();
     if (!text) throw new ApiError(400, 'bad_request', 'text required');
 
+    let viaMember: string | null = null;
+    if (session.role === 'member') {
+      const member = await env.DB.prepare(
+        `SELECT display_name FROM team_members WHERE site_id = ? AND telegram_user_id = ?`,
+      )
+        .bind(site.id, session.tgUserId)
+        .first<{ display_name: string | null }>();
+      viaMember = member?.display_name ?? 'member';
+    }
+
     const id = newId();
     await env.DB.batch([
       env.DB.prepare(
-        `INSERT INTO chat_messages (id, site_id, session_id, role, text, telegram_message_id, delivery_status, created_at)
-         VALUES (?, ?, ?, 'owner', ?, NULL, 'read', ?)`,
-      ).bind(id, site.id, sess.id, text, nowIso()),
+        `INSERT INTO chat_messages (id, site_id, session_id, role, text, telegram_message_id, delivery_status, via_member, created_at)
+         VALUES (?, ?, ?, 'owner', ?, NULL, 'read', ?, ?)`,
+      ).bind(id, site.id, sess.id, text, viaMember, nowIso()),
       env.DB.prepare(`UPDATE sessions SET last_message_at = ? WHERE id = ?`).bind(nowIso(), sess.id),
     ]);
     // Same fan-out path as the Telegram reply router.
     const stub = env.SESSION_ROOM.get(env.SESSION_ROOM.idFromName(sess.id)) as unknown as OwnerPusher;
     await stub.pushOwnerMessage(text, id, null).catch(() => undefined);
-    return jsonOk({ message_id: id });
+    return jsonOk({ message_id: id, via_member: viaMember });
   }
 
   // GET /admin/api/report?site_id=&days=14 — daily rollup + live totals
@@ -521,10 +642,14 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
 
   // ---- team answering (premium) ----
   // One business, multiple operators. Free plan: one owner chat only.
+  // Members may READ the roster (they see the Team tab read-only); every
+  // management action below is owner-only.
 
   // GET /admin/api/team?site_id= — members + live invite + plan
   if (head === 'team' && !parts[1] && method === 'GET') {
+    const session = await requireAdmin(request, env);
     const site = await requireOwnedSite(request, env, url.searchParams.get('site_id') ?? '');
+    const isMember = session.role === 'member';
     const acct = await env.DB.prepare(`SELECT plan, business_name FROM accounts WHERE site_id = ?`)
       .bind(site.id)
       .first<{ plan: string; business_name: string }>();
@@ -553,18 +678,22 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
         deep_link: username ? `https://t.me/${username}?start=${inviteRow.code}` : null,
       };
     }
+    // A member never sees the live invite code — only the owner can hand it
+    // out (a member leaking it could burn the owner's single-use invite).
+    if (isMember) invite = null;
     return jsonOk({
       plan: acct?.plan ?? 'free',
       owner: { handle: ownerHandle },
       members: members.results,
       invite,
       member_limit: MAX_TEAM_MEMBERS,
+      role: isMember ? 'member' : 'owner',
     });
   }
 
   // POST /admin/api/team/invite?site_id= — issue (or replace) the invite
   if (head === 'team' && parts[1] === 'invite' && method === 'POST') {
-    const site = await requireOwnedSite(request, env, url.searchParams.get('site_id') ?? '');
+    const site = await requireOwnedSiteOwner(request, env, url.searchParams.get('site_id') ?? '');
     const acct = await env.DB.prepare(`SELECT plan FROM accounts WHERE site_id = ?`)
       .bind(site.id)
       .first<{ plan: string }>();
@@ -598,14 +727,14 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
 
   // DELETE /admin/api/team/invite?site_id= — revoke the live invite
   if (head === 'team' && parts[1] === 'invite' && method === 'DELETE') {
-    const site = await requireOwnedSite(request, env, url.searchParams.get('site_id') ?? '');
+    const site = await requireOwnedSiteOwner(request, env, url.searchParams.get('site_id') ?? '');
     await env.DB.prepare(`DELETE FROM team_invites WHERE site_id = ?`).bind(site.id).run();
     return jsonOk({ revoked: true });
   }
 
   // DELETE /admin/api/team/:memberId?site_id= — remove a member
   if (head === 'team' && parts[1] && method === 'DELETE') {
-    const site = await requireOwnedSite(request, env, url.searchParams.get('site_id') ?? '');
+    const site = await requireOwnedSiteOwner(request, env, url.searchParams.get('site_id') ?? '');
     const r = await env.DB.prepare(`DELETE FROM team_members WHERE id = ? AND site_id = ?`)
       .bind(parts[1]!, site.id)
       .run();

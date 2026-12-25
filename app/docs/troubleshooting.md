@@ -50,10 +50,13 @@ Open the bot — your user ID is in the welcome message it sent when you connect
 That's the free-plan rule: one Telegram account ↔ one business. To run a second business from the same Telegram (or add team members), you need the premium plan — contact the operator. A different Telegram account can register its own business for free anytime.
 
 **How do I add team members (team answering)?**
-Mini App → **Team** tab → *Create invite link* → send the link (or the `tm-…` code) to your colleague in any chat. They open it, press Start, and every customer message arrives in their own Telegram too — replies under any card reach that exact visitor, and the transcript shows who answered. One code = one member, 24-hour expiry; create a fresh one for each person. Premium plan, owner + up to 9 members. On the free plan the Team tab explains the upgrade.
+Mini App → **Team** tab → *Create invite link* → send the link (or the `tm-…` code) to your colleague in any chat. They open it, press Start, and every customer message arrives in their own Telegram too — replies under any card reach that exact visitor, and the transcript shows who answered. The join message also installs the dashboard in their chat's ☰ menu: they open the same Mini App, automatically signed in via Telegram (no password), with an answer-only view — chats, customers, report, and the roster (invite/settings stay yours alone). One code = one member, 24-hour expiry; create a fresh one for each person. Premium plan, owner + up to 9 members. On the free plan the Team tab explains the upgrade.
+
+**A member can't open the dashboard.**
+Check, in order: (1) they open it from the SAME Telegram account that joined — the ☰ menu in the bot chat or the 📊 button under the join message; (2) the business is still premium (a downgrade pauses member sessions instantly, like every other team feature); (3) they're still on the roster. Opened in a plain browser outside Telegram, the password gate appears — but member access needs Telegram's signature, so always open it from the bot chat.
 
 **A team member stopped getting messages.**
-Either the owner removed them (Team tab → Remove), the business was downgraded from premium (all team features pause instantly — the owner can re-upgrade), or their copy is still retrying in the outbox (Telegram was slow; the cron drain catches up within minutes). Membership and plan are re-verified on every message, so nothing needs a manual sync.
+Either the owner removed them (Team tab → Remove), the business was downgraded from premium (all team features pause instantly — the owner can re-upgrade), or their copy is still retrying in the outbox (Telegram was slow; the cron drain catches up within minutes). Membership and plan are re-verified on every message, so nothing needs a manual sync. The same rule now covers the Mini App: a removed/downgraded member's dashboard session pauses on the next request (403 `member_forbidden`) and `GET /admin/api/session` reports `signed_in: false` — the app shows the gate again.
 
 **I want a fresh start.**
 Dashboard → site → Delete. This removes the webhook, then cascades: config, sessions, messages, visitors, outbox rows. Sites can be re-added immediately.
@@ -73,6 +76,8 @@ Tenant isolation on the shared bot is structural: a reply routes only within `ow
 `UPDATE accounts SET plan = 'premium' WHERE user_id = 'sb-…'` (run via `npx wrangler d1 execute standby-db --remote --command "…"`). Effects: premium lifts the one-Telegram-one-business rule and enables team answering (existing `team_members` rows take effect immediately). Downgrading pauses team features on the next message — no cleanup required, members stay listed for when the plan returns.
 
 **Team tables.** `team_members` (one row per member, UNIQUE per site+Telegram user), `team_invites` (one live invite per site — PK), `message_anchors` (member reply anchors, keyed `chat_message_id × member_chat_id`), `pending_notifications.member_chat_id` (member copies in the outbox), `chat_messages.via_member` (who answered, owner replies only).
+
+**Member Mini App sessions.** The initData login (`POST /api/mini/initdata`) validates Telegram's WebApp HMAC — the key is derived from the shared bot token (`secret_key = HMAC-SHA256("WebAppData", token)`), so there is no new secret to manage, and auth_date must be within 24 h. It issues a member cookie `m.<tg_user>.<site>.<until>` signed in a SEPARATE HMAC domain (`member:` vs `admin:`), so signatures can't be replayed across roles. The site id inside the signed cookie IS the member's scope — a member naming any other site gets 404 everywhere.
 
 **`GET /api/health` returns `{"ok":true,"db":false}`.**
 D1 is unreachable or migrations didn't apply. Run `npx wrangler d1 migrations apply standby-db --remote` and re-check. If D1 is fine, the Worker's `DB` binding in `wrangler.jsonc` has the wrong `database_id`.

@@ -22,6 +22,7 @@ export type ApiCode =
   | 'bad_request'
   | 'unauthorized'
   | 'quota_exceeded'
+  | 'member_forbidden'
   | 'internal';
 
 export class ApiError extends Error {

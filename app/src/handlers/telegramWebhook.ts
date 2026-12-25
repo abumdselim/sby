@@ -467,11 +467,22 @@ async function handleTeamJoin(
     ).bind(fromId, handle, nowIso()),
   ]);
 
+  const host = env.WORKER_HOST ?? 'https://try.standby.im';
   await callBotApi('sendMessage', token, {
     chat_id: chatId,
-    text: `✅ You're now answering for <b>${escapeHtml(invite.business_name)}</b>!\n\nCustomer messages from their website arrive here too — reply under any notification and your answer goes straight to that visitor.\n\nLeave anytime: ask the owner to remove you from their dashboard's Team tab.`,
+    text:
+      `✅ You're now answering for <b>${escapeHtml(invite.business_name)}</b>!\n\n` +
+      `Customer messages from their website arrive here too — reply under any notification and your answer goes straight to that visitor.\n\n` +
+      `You can also open the dashboard below to see chats and customers from your phone.`,
     parse_mode: 'HTML',
     disable_web_page_preview: true,
+    reply_markup: { inline_keyboard: [[{ text: '📊 Open dashboard', web_app: { url: `${host}/mini/` } }]] },
+  });
+  // Same menu-button install the owner gets: the dashboard lives one tap
+  // away in this chat's ☰ menu for the member too.
+  await callBotApi('setChatMenuButton', token, {
+    chat_id: chatId,
+    menu_button: { type: 'web_app', text: 'Dashboard', web_app: { url: `${host}/mini/` } },
   });
 }
 

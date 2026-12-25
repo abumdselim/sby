@@ -21,7 +21,20 @@ The business logo image (public; Telegram sendPhoto and the widget both use it).
 ### `POST /api/mini/login`
 Mini App sign-in: `{user_id, password}` (PBKDF2-verified, 5/10min/IP). Issues the same signed `standby_admin` cookie as the magic link — every `/admin/api/*` endpoint then works unchanged. Requires the account to be Telegram-bound (send the user ID to the bot first).
 ```json
-{ "ok": true, "site_id": "…", "business_name": "Rahim Store", "user_id": "sb-…", "plan": "free" }
+{ "ok": true, "role": "owner", "site_id": "…", "business_name": "Rahim Store", "user_id": "sb-…", "plan": "free" }
+```
+
+### `POST /api/mini/initdata`
+Telegram Mini App sign-in: `{init_data: Telegram.WebApp.initData}`. The server
+validates the WebApp HMAC (`secret_key = HMAC-SHA256("WebAppData", bot token)`,
+auth_date within 24 h — no new secret exists; the shared bot token IS the
+key). Resolution: a bound account owner **or** a legacy site owner → **owner
+session**; a live premium team member → **member session** (answer-only,
+pinned to the one site inside the signed cookie — see *Member sessions*
+below); anyone else → `403` with the next step. `401` = bad signature/stale
+data. Rate-limited 30/10 min/IP (one request per Mini App launch).
+```json
+{ "ok": true, "role": "member", "site_id": "…", "business_name": "Rahim Store", "member_name": "karim" }
 ```
 
 ## Visitor API (used by the widget)
@@ -76,13 +89,32 @@ Cookie-authenticated (`standby_admin`, HMAC-signed, 7 days); every
 site-scoped call verifies ownership server-side — another owner's id
 returns 404, not 403 (no existence leaks).
 
+**Two session roles** (Pass 6). An **owner** session (magic link, Mini App
+password, or initData) runs the whole table. A **member** session (initData
+for a premium team member) is answer-only:
+
+| Member sessions | Owner sessions |
+|---|---|
+| `GET /admin/api/session` · `POST /admin/api/logout` | everything on the left, plus: |
+| `GET /admin/api/sessions` · `GET /admin/api/sessions/:id/messages` | `POST /admin/api/sites` · `GET /admin/api/sites` |
+| `POST /admin/api/sessions/:id/reply` (attributed `via_member`) | `verify-webhook` · `config` · `toggle` · `reset-connection` · `DELETE sites/:id` |
+| `GET /admin/api/customers` · `GET /admin/api/customers/:id/sessions` | `GET /admin/api/wizard/status` · `GET /admin/api/customers.csv` |
+| `GET /admin/api/report` | team management (invite create/revoke, member remove) |
+| `GET /admin/api/team` (roster; the live invite is hidden) | |
+
+A member naming any site other than their own gets 404 everywhere. Membership
+and premium plan are re-verified from D1 on **every** call — removal or a
+downgrade pauses the member instantly, and `GET /admin/api/session` then
+reports `signed_in: false` (the Mini App shows the gate again).
+
 | Route | Purpose |
 |---|---|
 | `POST /admin/api/login` `{handle}` | sends magic link (3/10 min per network) |
-| `POST /api/mini/login` `{user_id, password}` | Mini App password sign-in → same session |
+| `POST /api/mini/login` `{user_id, password}` | Mini App password sign-in → owner session |
+| `POST /api/mini/initdata` `{init_data}` | Telegram-signed Mini App login → owner or member session |
 | `GET /admin/api/report?site_id=&days=14` | daily rollup + live totals (chats, messages, replies, customers, today) |
 | `GET /admin/auth?token=…` | consumes link, sets cookie, redirects |
-| `GET /admin/api/session` / `POST /admin/api/logout` | who am I / sign out |
+| `GET /admin/api/session` / `POST /admin/api/logout` | who am I (role, site scope) / sign out |
 | `POST /admin/api/sites` `{domain, token?}` | create site (empty token = shared bot) |
 | `POST /admin/api/sites/:id/verify-webhook` | register per-site webhook + mint start link |
 | `GET /admin/api/wizard/:id/status` | claim polling for the wizard |
@@ -96,8 +128,8 @@ returns 404, not 403 (no existence leaks).
 | `GET /admin/api/customers/:id/sessions` | a visitor's sessions |
 | `GET /admin/api/sessions` | all sessions for a site |
 | `GET /admin/api/sessions/:id/messages` | transcript (member replies carry `via_member`) |
-| `POST /admin/api/sessions/:id/reply` | dashboard reply (same fan-out as Telegram) |
-| `GET /admin/api/team?site_id=` | team: plan, owner, members, live invite (premium) |
+| `POST /admin/api/sessions/:id/reply` | dashboard reply (same fan-out as Telegram; member sessions set `via_member`) |
+| `GET /admin/api/team?site_id=` | team: plan, owner, members, live invite (premium; invite hidden from members) |
 | `POST /admin/api/team/invite?site_id=` | issue/replaces the invite code (`tm-…`, 24 h, single use; 403 on free plan or when the team is full at owner + 9) |
 | `DELETE /admin/api/team/invite?site_id=` | revoke the live invite |
 | `DELETE /admin/api/team/:memberId?site_id=` | remove a member (fan-out + reply routing stop instantly) |
@@ -124,6 +156,15 @@ transcripts, never sent to visitors). Free plan: one owner chat per bot.
 Removal or a plan downgrade takes effect immediately — fan-out and reply
 routing re-verify membership and plan on every message.
 
+**Members open the Mini App too (Pass 6).** The join welcome installs the
+dashboard as the chat's ☰ menu button; when a member opens it, the initData
+login validates Telegram's signature and issues the answer-only member
+session — chats, customers, report, roster (read-only), and replies with
+`via_member` attribution. Members never see the live invite code, settings,
+or other sites. A Telegram account that owns its own business keeps getting
+its own dashboard (ownership beats membership; they still answer the team
+from Telegram).
+
 ## Rate limits (enforced in Durable Objects, never KV)
 
 | Scope | Limit |
@@ -132,5 +173,7 @@ routing re-verify membership and plan on every message.
 | per session birth | 3 messages in the first 30 s |
 | per IP (hashed, per site) | 30 messages/minute |
 | login attempts | 3 per 10 min per network |
+| Mini App password login | 5 per 10 min per IP |
+| Mini App initData login | 30 per 10 min per IP |
 | message length | 2,000 chars client cap, 3,500 server cap |
 | owner quota | 3 sites, 1,000 visitor messages/day (soft) |

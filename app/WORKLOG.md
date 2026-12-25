@@ -144,8 +144,22 @@ Product direction (owner's instruction): free plan keeps one user operating one 
 - ✅ Tests TM1–TM13 + L7: invite/join/caps/single-use/expiry, fan-out both copies, exact member routing + cross-member invisibility + stranger silence, removal & downgrade pause, owner-clicks-own-invite, owner-scoping, drain reconciliation (anchor-present cleared, live member retried, removed-while-parked cleared), free-invariant intact. **Result: 66/66 green** (52 + 13 team + L7), typecheck clean.
 - ✅ Docs: api.md (team endpoints + team section), troubleshooting.md (how to add members, member-stopped-getting-messages, plan upgrade/downgrade, team tables), README (FAQ rewritten — team answering YES with premium; R1 updated for per-recipient anchors; layout/counts).
 
+## Pass 6 — Mini App for team members: Telegram initData login (2026-12-25)
+
+Product direction: the Deferred list named this the natural next pass — Pass 5 members could only answer from Telegram while the Mini App stayed owner-only (password). Now the premium feature is complete: members open the SAME Mini App from their Telegram (☰ menu / join button), auto-signed-in, with an answer-only view.
+
+- ✅ `POST /api/mini/initdata` — validates the Telegram WebApp initData HMAC (`secret_key = HMAC-SHA256("WebAppData", bot_token)`, `hash = HMAC-SHA256(secret_key, data_check_string)`, data_check_string = all fields except `hash`, sorted, `\n`-joined — the shared bot token IS the key, no new secret), constant-time hash compare, auth_date freshness 24 h (±5 min skew), user.id required. Resolution: bound account owner OR legacy site owner → owner session; live premium team member → member session; anyone else → 403 with a next step, revealing nothing. IpGuard 30/10min/IP (one request per app launch — CPU-abuse control; the signature is unforgeable, so there is no oracle).
+- ✅ Migration `0009_member_mini.sql`: `team_members(telegram_user_id, site_id)` — the initData member lookup; paid once per member join, never on the message path (L1–L7 budgets untouched).
+- ✅ Two session roles in `adminApi`: owner cookie unchanged (`<tgUserId>.<until>`); member cookie `m.<tgUserId>.<siteId>.<until>` signed in a SEPARATE HMAC domain (`member:` vs `admin:`) — cross-role signature replay is impossible (tested). The site id inside the signed cookie IS the member's scope: naming any other site → 404 everywhere, same as cross-owner.
+- ✅ Member sessions are answer-only: chats, transcript, reply (attributed `via_member`, exactly like a Telegram member reply), customers, report, and the roster read-only — the live invite is HIDDEN from members (a member leaking it could burn the owner's single-use invite). Sites create/list, verify-webhook, config, toggle, reset, delete, wizard, CSV export, and team management are owner-only (403 `member_forbidden`, naming what members CAN do).
+- ✅ Membership + premium plan re-verified from D1 on EVERY admin request — removal or downgrade pauses the member instantly, and `GET /admin/api/session` then reports `signed_in: false` so the Mini App re-gates. Same rule as the Pass 5 Telegram path.
+- ✅ Member join welcome now carries the 📊 **Open dashboard** `web_app` button + installs the Mini App as the member's ☰ menu button (same as the owner path).
+- ✅ Mini App: on open inside Telegram it posts initData and signs in automatically (no password); in a browser the password gate remains. Member mode: "Team member — answering chats" subtitle, reply placeholder as the member, read-only Team tab. Session restore handles both roles (members never call the owner-only sites list).
+- ✅ Tests MI1–MI10 (+MI1b): owner/legacy-owner/member/stranger resolution, member capabilities + invite hidden, all 12 owner endpoints 403, cross-site 404s, tampered-hash/wrong-token/stale/no-user 401s, removal & downgrade pause live cookies, cross-domain cookie forgery rejected, 31st login 429. **Result: 77/77 green** (66 + 11), typecheck clean.
+- ✅ Docs: api.md (initData endpoint + the two-role capability table + rate limit), troubleshooting.md (member can't open dashboard, member-session internals, plan-change notes), README (hosted flow step 3, rules, FAQ, tree).
+
 ## Deferred (not promised by any prompt)
 
 - Dashboard pending-outbox visibility — rows are inspectable via D1 today
-- Mini App login for team members (they answer from Telegram only; the dashboard stays owner-only by password) — Telegram initData validation is the natural next pass
 - Self-serve password reset / premium self-purchase — operator-assisted for now (documented in troubleshooting)
+- Multi-business account switching in the Mini App — a Telegram account that owns a business and joined a team sees its own dashboard (ownership beats membership); answer the team from Telegram
