@@ -95,14 +95,34 @@ returns 404, not 403 (no existence leaks).
 | `GET /admin/api/customers.csv` | full export (server-paged at 2,000 rows) |
 | `GET /admin/api/customers/:id/sessions` | a visitor's sessions |
 | `GET /admin/api/sessions` | all sessions for a site |
-| `GET /admin/api/sessions/:id/messages` | transcript |
+| `GET /admin/api/sessions/:id/messages` | transcript (member replies carry `via_member`) |
 | `POST /admin/api/sessions/:id/reply` | dashboard reply (same fan-out as Telegram) |
+| `GET /admin/api/team?site_id=` | team: plan, owner, members, live invite (premium) |
+| `POST /admin/api/team/invite?site_id=` | issue/replaces the invite code (`tm-…`, 24 h, single use; 403 on free plan or when the team is full at owner + 9) |
+| `DELETE /admin/api/team/invite?site_id=` | revoke the live invite |
+| `DELETE /admin/api/team/:memberId?site_id=` | remove a member (fan-out + reply routing stop instantly) |
 
 ## Operational
 
 - `GET /api/health` → `{ "ok": true, "db": true, "ts": "…" }` — point any
   uptime monitor here.
 - Cron `*/1 * * * *`: outbox drain, stats rollup, 7-day dedupe prune.
+
+## Team answering (premium)
+
+One business, multiple operators. The owner issues an invite code from the
+Mini App's **Team** tab (`tm-…`, unguessable, single use, 24 h TTL — one live
+invite per site; a new invite replaces the old). The colleague sends the code
+to the shared bot (bare message or `/start tm-…`) and is bound atomically
+(`team_members` + identity capture + invite consumed). From then on every
+visitor notification is fanned out to the owner AND each member, each with
+their own reply anchor (`message_anchors`, keyed by member chat — a member
+can only resolve anchors delivered to their own chat, so cross-tenant and
+cross-member misrouting is structurally impossible). Replies land as
+`role='owner'` with `via_member` recording who answered (visible in
+transcripts, never sent to visitors). Free plan: one owner chat per bot.
+Removal or a plan downgrade takes effect immediately — fan-out and reply
+routing re-verify membership and plan on every message.
 
 ## Rate limits (enforced in Durable Objects, never KV)
 

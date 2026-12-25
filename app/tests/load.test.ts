@@ -350,4 +350,77 @@ describe('P5 gate #6 — measured capacity (synthetic load test)', () => {
 │   round-trip capacity   : ${Math.floor(D1_ROWS_PER_DAY / roundTrip).toLocaleString('en-US')} conversations/day
 └─ README quotes these as "measured by our load test; your workload varies" ─┘`);
   });
+
+  it('L7: premium TEAM fan-out — measured cost per visitor message with one member', async () => {
+    // Self-contained: team tables are only used here, but clean anyway so
+    // this test stays order-independent within the file.
+    await env.DB.batch([
+      env.DB.prepare(`DELETE FROM team_members`),
+      env.DB.prepare(`DELETE FROM team_invites`),
+      env.DB.prepare(`DELETE FROM message_anchors`),
+      env.DB.prepare(`DELETE FROM accounts`),
+      // premium account + one member on the shared siteL (claimed by OWNER)
+      env.DB.prepare(
+        `INSERT INTO accounts (id, user_id, business_name, password_hash, plan, site_id, created_at)
+         VALUES ('acctL', 'sb-loadtest1', 'Load Team', 'pbkdf2$x', 'premium', 'siteL', datetime('now'))`,
+      ),
+      env.DB.prepare(
+        `INSERT INTO team_members (id, site_id, telegram_user_id, telegram_chat_id, display_name, joined_at)
+         VALUES ('memberL', 'siteL', 771, 771, 'staff', datetime('now'))`,
+      ),
+    ]);
+
+    const idxChat = await indexesOn('chat_messages');
+    const idxSess = await indexesOn('sessions');
+    const idxPending = await indexesOn('pending_notifications');
+    const idxAnchors = await indexesOn('message_anchors');
+
+    // Steady-state visitor message with ONE member (chatApi.ts team path):
+    //   free path (unchanged, asserted by L1): chat INSERT + sessions UPDATE
+    //   + owner anchor UPDATE (success) | owner outbox INSERT (failure)
+    //   team path adds, per member:
+    //     success : INSERT INTO message_anchors            (insertCost)
+    //     failure : INSERT INTO pending_notifications     (insertCost)
+    const ownerAnchor = updateCost(idxChat, ['telegram_message_id']);
+    const memberAnchor = insertCost(idxAnchors);
+    const memberOutbox = insertCost(idxPending);
+    const teamSuccess = insertCost(idxChat) + updateCost(idxSess, ['last_message_at']) + ownerAnchor + memberAnchor;
+    const teamOutbox = insertCost(idxChat) + updateCost(idxSess, ['last_message_at']) + insertCost(idxPending) + memberOutbox;
+
+    const sessionId = await seedSession();
+    const before = await counts();
+    const res = await postChat(sessionId, 'l7-team-0');
+    expect(res.status).toBe(200);
+    const d = await delta(before);
+    expect(d['chat_messages']).toBe(1);
+    expect(d['pending_notifications']).toBe(2); // owner copy (NULL) + member copy
+    // no anchor landed: sends fail in the test env, both copies parked
+
+    // Premium-team budgets: if you break one, re-measure + update docs.
+    expect(teamSuccess).toBeLessThanOrEqual(13);
+    expect(teamOutbox).toBeLessThanOrEqual(14);
+    console.log(
+      `[load] L7 team fan-out (1 member): ${teamSuccess} rows_written (send ok) / ${teamOutbox} rows_written (outbox) — measured base ${d['chat_messages']!}/msg + ${d['pending_notifications']!}/msg outbox copies`,
+    );
+
+    // The member's reply hot-lookups must be index searches, never scans.
+    const plan = async (sql: string, ...binds: unknown[]): Promise<string> => {
+      const r = await env.DB.prepare(`EXPLAIN QUERY PLAN ${sql}`).bind(...binds).all<{ detail: string }>();
+      return r.results.map((x) => x.detail).join(' | ');
+    };
+    const anchorLookup = await plan(
+      `SELECT site_id, session_id FROM message_anchors WHERE member_chat_id = ? AND telegram_message_id = ?`,
+      771, 555,
+    );
+    expect(anchorLookup).toContain('SEARCH message_anchors USING INDEX anchor_member_lookup');
+    expect(anchorLookup).not.toMatch(/\bSCAN\b/);
+
+    const membersForSite = await plan(
+      `SELECT m.telegram_chat_id AS chat_id FROM team_members m
+       JOIN accounts a ON a.site_id = m.site_id
+       WHERE m.site_id = ? AND a.plan = 'premium'`,
+      'siteL',
+    );
+    expect(membersForSite).not.toMatch(/\bSCAN\b/);
+  });
 });

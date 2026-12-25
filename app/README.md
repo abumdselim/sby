@@ -25,27 +25,26 @@ app/
     lib/                     types, crypto (AES-GCM envelope, HMAC), telegram client,
                              outbox math, ratelimit contracts, sanitize
     handlers/
-      telegramWebhook.ts     verify → dedupe → /start claim | account auth | reply router (R1)
-      chatApi.ts             visitor bootstrap/send/poll (idempotent, cookie sessions, lead details)
-      accountsApi.ts         hosted flow: register, business logo, Mini App password login
+      telegramWebhook.ts     verify → dedupe → /start claim | account auth | team join | reply router (R1)
+      chatApi.ts             visitor bootstrap/send/poll (idempotent, cookie sessions, lead details, team fan-out)
       accountsApi.ts         hosted flow: register, business logo, Mini App password login
       wsUpgrade.ts           WebSocket upgrade → SessionRoom DO
-      adminApi.ts            dashboard API: magic-link + password sessions, wizard, sites, customers, report
-      scheduled.ts           cron: outbox drain, stats rollup, dedupe prune
+      adminApi.ts            dashboard API: magic-link + password sessions, wizard, sites, customers, report, team
+      scheduled.ts           cron: outbox drain (owner + team copies), stats rollup, dedupe prune
       health.ts              GET /api/health
     do/
       sessionRoom.ts         SessionRoom DO (hibernating WS, event log, rate windows)
       ipGuard.ts             IpGuard DO (per-IP sliding window)
-  migrations/                0001 schema · 0002 webhook+outbox · 0003 admin · 0004 login · 0005 shared bot · 0006 write-diet · 0007 accounts
+  migrations/                0001 schema · 0002 webhook+outbox · 0003 admin · 0004 login · 0005 shared bot · 0006 write-diet · 0007 accounts · 0008 team
   public/
     register/                hosted-flow signup (business name, logo, password)
-    mini/                    Telegram Mini App dashboard (password gate)
+    mini/                    Telegram Mini App dashboard (password gate, Team tab)
     widget.js                embed loader (one script tag)
     widget/                  iframe chat app (vanilla JS, optional lead details)
     admin/                   dashboard SPA (hash routing, vanilla JS)
     index.html               landing · 404.html
-  tests/                     vitest suite, in-Workers runtime (52 tests incl. the load test)
-  WORKLOG.md                 phase-by-phase build log (P0–P7 + passes 2–4)
+  tests/                     vitest suite, in-Workers runtime (66 tests incl. the load test)
+  WORKLOG.md                 phase-by-phase build log (P0–P7 + passes 2–5)
   docs/                      getting-started · self-hosting · customizing · telegram-best-practices · api · troubleshooting · launch-runbook
 ```
 
@@ -59,14 +58,14 @@ The default path for owners on this deployment:
 
 Rules:
 
-- **One Telegram account ↔ one business on the free plan** (enforced in the auth path); `plan='premium'` lifts it — multiple businesses per Telegram account; team answering is the premium roadmap item.
+- **One Telegram account ↔ one business on the free plan** (enforced in the auth path); `plan='premium'` lifts it — multiple businesses per Telegram account, and **team answering**: one business, multiple operators (owner + up to 9 members).
 - A user ID already bound to another chat can never be re-bound (anti-hijack, same rule as site claims).
 - Abuse guards: registration 3/hour/IP, Mini App logins 5/10min/IP, passwords PBKDF2-SHA256 (100k iterations) — never stored or logged in plaintext.
 - Visitors can volunteer name/email/phone in the widget ("＋ Contact details") — stored on the visitor row, shown in dashboards and transcripts.
 
 ## The one invariant (R1)
 
-One visitor message = one Telegram notification = one stored `telegram_message_id`. Owner replies route **only** by `reply_to_message.message_id → chat_messages.telegram_message_id`, scoped to the site. Misrouted/broadcast replies are structurally impossible, not merely guarded.
+One visitor message = one Telegram notification per recipient = one stored anchor per recipient. Owner replies route **only** by `reply_to_message.message_id → chat_messages.telegram_message_id`, scoped to the site; team members route by their own `message_anchors` row, keyed to their own chat. Misrouted/broadcast replies are structurally impossible, not merely guarded.
 
 ## Develop
 
@@ -139,7 +138,7 @@ Dashboard settings (site → Configure): `greeting`, `accent_color`, `position` 
 
 **What happens at the limits?** Free-tier caps reset 00:00 UTC. Workers' 100k requests/day throws Error 1027 until reset; D1's 100k rows-written is the binding one (~5,300 round-trips/day, measured). The escape hatch is one $5/month plan line — see the [table](docs/self-hosting.md#leave-the-free-tier-table-exact-numbers). Owner quotas (3 sites, 1,000 messages/day) soft-fail: messages store, notifications pause.
 
-**Can my team answer in one group?** Not today. One site = one owner chat (the chat id is the tenant key — that's what makes cross-tenant leaks structurally impossible). Group routing is the most-requested roadmap item; until then, the dashboard reply box lets a colleague answer from the same account.
+**Can my team answer too?** Yes — that's **team answering**, the premium plan's headline feature. One business, multiple operators: the owner creates an invite link in the Mini App's **Team** tab, each colleague sends the code to the bot, and from then on everyone gets the customer notifications in their own Telegram, replying under any card reaches that exact visitor (the transcript shows who answered via `via_member`). Owner + up to 9 members. On the free plan it's one owner chat per bot; the dashboard reply box remains a same-account fallback.
 
 **Do you store file contents?** There's no upload path: the widget is text-only, so nothing to store. Files sent to Telegram by the owner stay in Telegram — Standby stores only text and never proxies media.
 

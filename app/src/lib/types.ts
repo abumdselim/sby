@@ -113,6 +113,30 @@ export interface AccountRow {
   created_at: string;
 }
 
+/** A team member (premium): an additional operator bound to one site via an
+ *  owner-issued invite. The OWNER is not a team_members row — ownership
+ *  lives on accounts/sites. */
+export interface TeamMemberRow {
+  id: string;
+  site_id: string;
+  telegram_user_id: number;
+  telegram_chat_id: number;
+  display_name: string | null;
+  joined_at: string;
+}
+
+/** One live invite per site (PK) — creating a new one replaces the old. */
+export interface TeamInviteRow {
+  site_id: string;
+  code: string; // 'tm-xxxxxxxxx' — unguessable, possession = authorization
+  created_at: string;
+  expires_at: string;
+  used_at: string | null;
+}
+
+/** Premium team size cap: owner + 9 members = 10 operators per business. */
+export const MAX_TEAM_MEMBERS = 9;
+
 export interface ChatMessageRow {
   id: string;
   site_id: string;
@@ -122,6 +146,7 @@ export interface ChatMessageRow {
   client_message_id: string | null;
   telegram_message_id: number | null;
   delivery_status: 'sent' | 'delivered' | 'read';
+  via_member: string | null; // team member's display name (owner replies only)
   created_at: string;
 }
 
@@ -141,6 +166,16 @@ export function newAccountUserId(): string {
 
 /** Account user ids look like `sb-xxxxxxxxx` (lowercase, no lookalikes). */
 export const ACCOUNT_USER_ID_RE = /^sb-[a-hj-km-np-z2-9]{9}$/;
+
+/** Team invite codes look like `tm-xxxxxxxxx` (same alphabet as user ids). */
+export const TEAM_INVITE_CODE_RE = /^tm-[a-hj-km-np-z2-9]{9}$/;
+
+/** Team invite code: `tm-` + 9 chars from the lookalike-free alphabet. */
+export function newTeamInviteCode(): string {
+  const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const b = crypto.getRandomValues(new Uint8Array(9));
+  return `tm-${Array.from(b, (x) => alphabet[x % alphabet.length]!).join('')}`;
+}
 
 /** D1 TEXT id: lower(hex(randomblob(16))) equivalent, done at the edge. */
 export function newId(): string {

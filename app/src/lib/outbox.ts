@@ -29,19 +29,35 @@ export function nextAttemptAt(attempts: number, retryAfterSec?: number): string 
 export const MAX_ATTEMPTS = 12; // ≈24h; older than that = parked, dashboard-visible
 
 /** Enqueue a failed notification. Called only AFTER the chat_messages row is
- *  durable in D1 (commit-then-side-effect). */
+ *  durable in D1 (commit-then-side-effect). `memberChatId` set → a TEAM
+ *  member's copy (the drain sends to that chat, not the owner's). */
 export async function enqueueOutbox(
   db: D1Database,
-  row: { id: string; site_id: string; session_id: string; chat_message_id: string; error?: string },
+  row: { id: string; site_id: string; session_id: string; chat_message_id: string; error?: string; memberChatId?: number | null },
 ): Promise<void> {
   await db
     .prepare(
       `INSERT OR IGNORE INTO pending_notifications
-       (id, site_id, session_id, chat_message_id, attempts, next_attempt_at, last_error, created_at)
-       VALUES (?, ?, ?, ?, 0, ?, ?, ?)`,
+       (id, site_id, session_id, chat_message_id, attempts, next_attempt_at, last_error, member_chat_id, created_at)
+       VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)`,
     )
-    .bind(row.id, row.site_id, row.session_id, row.chat_message_id, nextAttemptAt(0), row.error ?? null, nowIso())
+    .bind(row.id, row.site_id, row.session_id, row.chat_message_id, nextAttemptAt(0), row.error ?? null, row.memberChatId ?? null, nowIso())
     .run();
+}
+
+/** Statement form of enqueueOutbox for D1 batches (team fan-out batches one
+ *  statement per failed member send together with the anchor inserts). */
+export function enqueueOutboxStmt(
+  db: D1Database,
+  row: { id: string; site_id: string; session_id: string; chat_message_id: string; error?: string; memberChatId?: number | null },
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT OR IGNORE INTO pending_notifications
+       (id, site_id, session_id, chat_message_id, attempts, next_attempt_at, last_error, member_chat_id, created_at)
+       VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)`,
+    )
+    .bind(row.id, row.site_id, row.session_id, row.chat_message_id, nextAttemptAt(0), row.error ?? null, row.memberChatId ?? null, nowIso());
 }
 
 /** Mark a notification delivered (delete row — the anchor is already stored

@@ -130,8 +130,22 @@ Product direction: every owner registers on the site, gets a user ID, authentica
 - ✅ Passwords: PBKDF2-SHA256, 100k iterations, 16-byte salt, constant-time verify (A10). Never logged; hashes never leave the DB.
 - ✅ **Result: 52/52 tests green** (37 + 15 account tests), typecheck clean, deployed, live smoke green.
 
+## Pass 5 — team answering (premium): one business, multiple operators (2026-12-25)
+
+Product direction (owner's instruction): free plan keeps one user operating one bot; **premium = multiple users for one business/bot**. This was the Deferred list's "team answering" item — delivered as owner-issued invites + per-member notification fan-out + per-member reply anchors.
+
+- ✅ Migration `0008_team.sql`: `team_members` (UNIQUE site+Telegram user), `team_invites` (one live invite per site — PK; new replaces old), `message_anchors` (WITHOUT ROWID, PK `chat_message_id × member_chat_id` + `anchor_member_lookup`) and `accounts(site_id)` index — without that last one, every fan-out/reply JOIN table-scanned accounts as the platform grows; found while writing the L7 plan assertions. Plus `pending_notifications.member_chat_id` (member outbox copies) and `chat_messages.via_member` (who answered).
+- ✅ Invite flow: `POST /admin/api/team/invite` (premium-only, 403 with the upgrade reason on free; refused at the member cap so the owner learns why at creation) → code `tm-xxxxxxxxx` (same lookalike-free alphabet as user ids; possession = authorization), 24 h TTL, single use. Join = `/start tm-…` OR a bare `tm-…` message: validates (unused, unexpired, plan still premium), refuses the owner clicking their own invite, enforces owner + 9 members, then binds member + consumes invite + captures identity in ONE atomic batch.
+- ✅ Fan-out: every visitor notification now also goes to each premium member — parallel sends, anchors + failed-copy outbox rows commit in ONE batch. **Free sites pay zero extra writes** (one indexed read that returns empty), so the L1–L6 measured budgets are untouched; the premium-team path is measured by the new L7: **12 rows_written per message per member (send ok), 13 on the outbox path**.
+- ✅ R1 for teams: a member's reply resolves ONLY anchors keyed to their own chat (`member_chat_id + telegram_message_id`), so cross-tenant AND cross-member misrouting is structurally impossible. Membership + plan are re-verified at reply time — removal or downgrade pauses the member instantly (silent, no data leak to strangers).
+- ✅ Outbox drain handles member copies: idempotent (anchor already present → clear without sending), re-verifies membership+plan (member removed/downgraded while parked → clear, never send), retries with the same backoff otherwise.
+- ✅ Team API (owner-scoped, cross-owner 404): `GET /admin/api/team` (plan, owner, members, live invite + deep link), invite create/revoke, member remove.
+- ✅ Mini App **Team** tab: member list (Owner badge, Remove), invite create/copy/revoke with expiry, and a premium CTA on the free plan. Transcripts now show `via <member>` on team-answered owner bubbles (never sent to visitors).
+- ✅ Tests TM1–TM13 + L7: invite/join/caps/single-use/expiry, fan-out both copies, exact member routing + cross-member invisibility + stranger silence, removal & downgrade pause, owner-clicks-own-invite, owner-scoping, drain reconciliation (anchor-present cleared, live member retried, removed-while-parked cleared), free-invariant intact. **Result: 66/66 green** (52 + 13 team + L7), typecheck clean.
+- ✅ Docs: api.md (team endpoints + team section), troubleshooting.md (how to add members, member-stopped-getting-messages, plan upgrade/downgrade, team tables), README (FAQ rewritten — team answering YES with premium; R1 updated for per-recipient anchors; layout/counts).
+
 ## Deferred (not promised by any prompt)
 
 - Dashboard pending-outbox visibility — rows are inspectable via D1 today
-- Team answering (multiple chats per business) — premium-gated in the plan field; the R1 anchor (unique per chat) makes multi-chat routing a real redesign, deliberately deferred
+- Mini App login for team members (they answer from Telegram only; the dashboard stays owner-only by password) — Telegram initData validation is the natural next pass
 - Self-serve password reset / premium self-purchase — operator-assisted for now (documented in troubleshooting)

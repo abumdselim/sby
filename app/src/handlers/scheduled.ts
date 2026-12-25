@@ -20,6 +20,7 @@ interface PendingRow {
   attempts: number;
   last_error: string | null;
   created_at: string;
+  member_chat_id: number | null; // set → a TEAM member's copy (fan-out)
 }
 
 export async function runScheduledTick(env: Env): Promise<void> {
@@ -42,6 +43,11 @@ async function drainOutbox(env: Env): Promise<void> {
   if (rows.results.length === 0) return;
 
   for (const row of rows.results) {
+    // TEAM member copy: deliver to member_chat_id with its own anchor.
+    if (row.member_chat_id !== null) {
+      await drainMemberCopy(env, row);
+      continue;
+    }
     if (!row.is_shared && !row.telegram_bot_token) {
       // Bring-your-own-bot site deleted mid-flight: park it.
       await markAttemptFailed(env.DB, row.id, row.attempts, 'site gone');
@@ -66,15 +72,7 @@ async function drainOutbox(env: Env): Promise<void> {
       const token = row.is_shared
         ? env.AUTH_BOT_TOKEN
         : await openSecret(env.MASTER_SECRET, row.telegram_bot_token!);
-      const msg = await env.DB.prepare(
-        `SELECT m.text, m.created_at, s.page_url, v.display_name
-         FROM chat_messages m
-         JOIN sessions s ON s.id = m.session_id
-         JOIN visitors v ON v.id = s.visitor_id
-         WHERE m.id = ?`,
-      )
-        .bind(row.chat_message_id)
-        .first<{ text: string; created_at: string; page_url: string | null; display_name: string | null }>();
+      const msg = await loadPendingMessage(env, row.chat_message_id);
       if (!msg) {
         await markDelivered(env.DB, row.id); // message deleted; nothing to send
         continue;
@@ -99,6 +97,81 @@ async function drainOutbox(env: Env): Promise<void> {
       await markAttemptFailed(env.DB, row.id, row.attempts, String(e));
     }
   }
+}
+
+/** Drain one TEAM member copy. Idempotent by construction: if the anchor
+ *  already exists (inline send won a race), the row is simply cleared. If
+ *  the member was removed or the business downgraded since enqueue, the
+ *  notification is moot — clear it too, never send. */
+async function drainMemberCopy(env: Env, row: PendingRow & { owner_chat_id: number | null }): Promise<void> {
+  const memberChatId = row.member_chat_id!; // caller checked: member copy
+  try {
+    const already = await env.DB.prepare(
+      `SELECT 1 AS x FROM message_anchors WHERE chat_message_id = ? AND member_chat_id = ?`,
+    )
+      .bind(row.chat_message_id, memberChatId)
+      .first();
+    if (already) {
+      await markDelivered(env.DB, row.id); // delivered inline after all
+      return;
+    }
+    // Still a member AND the business still premium? Both can change while
+    // the row sits in the outbox — re-verify, don't assume.
+    const live = await env.DB.prepare(
+      `SELECT 1 AS x FROM team_members m
+       JOIN accounts a ON a.site_id = m.site_id
+       WHERE m.site_id = ? AND m.telegram_chat_id = ? AND a.plan = 'premium'`,
+    )
+      .bind(row.site_id, memberChatId)
+      .first();
+    if (!live) {
+      await markDelivered(env.DB, row.id); // member removed / plan lapsed
+      return;
+    }
+    const msg = await loadPendingMessage(env, row.chat_message_id);
+    if (!msg) {
+      await markDelivered(env.DB, row.id); // message deleted; nothing to send
+      return;
+    }
+    const r = await sendOwnerNotification(
+      env.AUTH_BOT_TOKEN,
+      memberChatId,
+      msg.display_name ?? 'Visitor',
+      msg.page_url,
+      msg.text,
+      msg.created_at,
+    );
+    if (r.ok && r.messageId) {
+      await env.DB.batch([
+        env.DB.prepare(
+          `INSERT OR IGNORE INTO message_anchors
+           (chat_message_id, site_id, session_id, member_chat_id, telegram_message_id)
+           VALUES (?, ?, ?, ?, ?)`,
+        ).bind(row.chat_message_id, row.site_id, row.session_id, memberChatId, r.messageId),
+        env.DB.prepare(`DELETE FROM pending_notifications WHERE id = ?`).bind(row.id),
+      ]);
+    } else {
+      await markAttemptFailed(env.DB, row.id, row.attempts, r.error ?? 'send failed', r.retryAfter);
+    }
+  } catch (e) {
+    await markAttemptFailed(env.DB, row.id, row.attempts, String(e));
+  }
+}
+
+/** The message body + visitor context for a pending notification. */
+async function loadPendingMessage(
+  env: Env,
+  chatMessageId: string,
+): Promise<{ text: string; created_at: string; page_url: string | null; display_name: string | null } | null> {
+  return env.DB.prepare(
+    `SELECT m.text, m.created_at, s.page_url, v.display_name
+     FROM chat_messages m
+     JOIN sessions s ON s.id = m.session_id
+     JOIN visitors v ON v.id = s.visitor_id
+     WHERE m.id = ?`,
+  )
+    .bind(chatMessageId)
+    .first<{ text: string; created_at: string; page_url: string | null; display_name: string | null }>();
 }
 
 /** Per-site daily rollup in ONE upsert per site — never per message, never KV

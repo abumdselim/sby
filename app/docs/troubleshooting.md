@@ -49,6 +49,12 @@ Open the bot — your user ID is in the welcome message it sent when you connect
 **"One Telegram account manages one business on the free plan."**
 That's the free-plan rule: one Telegram account ↔ one business. To run a second business from the same Telegram (or add team members), you need the premium plan — contact the operator. A different Telegram account can register its own business for free anytime.
 
+**How do I add team members (team answering)?**
+Mini App → **Team** tab → *Create invite link* → send the link (or the `tm-…` code) to your colleague in any chat. They open it, press Start, and every customer message arrives in their own Telegram too — replies under any card reach that exact visitor, and the transcript shows who answered. One code = one member, 24-hour expiry; create a fresh one for each person. Premium plan, owner + up to 9 members. On the free plan the Team tab explains the upgrade.
+
+**A team member stopped getting messages.**
+Either the owner removed them (Team tab → Remove), the business was downgraded from premium (all team features pause instantly — the owner can re-upgrade), or their copy is still retrying in the outbox (Telegram was slow; the cron drain catches up within minutes). Membership and plan are re-verified on every message, so nothing needs a manual sync.
+
 **I want a fresh start.**
 Dashboard → site → Delete. This removes the webhook, then cascades: config, sessions, messages, visitors, outbox rows. Sites can be re-added immediately.
 
@@ -61,7 +67,12 @@ curl -s "https://api.telegram.org/bot<AUTH_BOT_TOKEN>/setWebhook" \
   -d 'secret_token=<SHARED_WEBHOOK_SECRET>' \
   -d 'allowed_updates=["message"]' -d 'drop_pending_updates=true'
 ```
-Tenant isolation on the shared bot is structural: a reply routes only within `owner_chat_id = <that chat>` — another owner's anchor id simply does not exist in scope.
+Tenant isolation on the shared bot is structural: a reply routes only within `owner_chat_id = <that chat>` — another owner's anchor id simply does not exist in scope. Team members are the same construction one level down: their replies resolve only anchors keyed to their own `member_chat_id` (`message_anchors`), so neither cross-tenant nor cross-member routing can happen.
+
+**Upgrading / downgrading a plan.**
+`UPDATE accounts SET plan = 'premium' WHERE user_id = 'sb-…'` (run via `npx wrangler d1 execute standby-db --remote --command "…"`). Effects: premium lifts the one-Telegram-one-business rule and enables team answering (existing `team_members` rows take effect immediately). Downgrading pauses team features on the next message — no cleanup required, members stay listed for when the plan returns.
+
+**Team tables.** `team_members` (one row per member, UNIQUE per site+Telegram user), `team_invites` (one live invite per site — PK), `message_anchors` (member reply anchors, keyed `chat_message_id × member_chat_id`), `pending_notifications.member_chat_id` (member copies in the outbox), `chat_messages.via_member` (who answered, owner replies only).
 
 **`GET /api/health` returns `{"ok":true,"db":false}`.**
 D1 is unreachable or migrations didn't apply. Run `npx wrangler d1 migrations apply standby-db --remote` and re-check. If D1 is fine, the Worker's `DB` binding in `wrangler.jsonc` has the wrong `database_id`.

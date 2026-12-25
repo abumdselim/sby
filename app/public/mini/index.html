@@ -67,6 +67,21 @@
   .vcard b { font-size: 14.5px; }
   .vcard .row { color: var(--muted); margin-top: 4px; display: flex; gap: 6px; align-items: center; }
   .vcard .row a { color: #7db8ff; text-decoration: none; }
+  /* team */
+  .tag { display: inline-block; background: rgba(42,171,238,.15); color: #6cc9f5; border-radius: 999px; font-size: 10.5px;
+         padding: 2px 8px; margin-left: 7px; vertical-align: middle; }
+  .tag.gold { background: rgba(250,204,21,.13); color: #f5d76c; }
+  .xbtn { background: none; border: 1px solid var(--border); color: #f87171; border-radius: 9px; padding: 6px 11px;
+          font-size: 12.5px; cursor: pointer; flex: 0 0 auto; }
+  .xbtn:active { background: rgba(248,113,113,.1); }
+  .teamcard { background: var(--card); border: 1px solid var(--border); border-radius: 13px; padding: 14px; margin-bottom: 10px; }
+  .teamcard h3 { font-size: 14px; margin-bottom: 4px; }
+  .teamcard p { color: var(--muted); font-size: 12.5px; margin-bottom: 10px; }
+  .abtn { background: var(--accent); border: 0; color: #fff; border-radius: 10px; padding: 10px 14px; font-size: 13.5px;
+         font-weight: 600; cursor: pointer; }
+  .abtn.ghost { background: none; border: 1px solid var(--border); color: var(--muted); font-weight: 400; margin-left: 8px; }
+  .code { font-family: ui-monospace, Menlo, monospace; background: var(--bg); border: 1px solid var(--border);
+          border-radius: 9px; padding: 9px 11px; font-size: 14px; margin: 8px 0; word-break: break-all; }
   /* report bars */
   .bars { display: flex; align-items: flex-end; gap: 5px; height: 130px; background: var(--card);
           border: 1px solid var(--border); border-radius: 13px; padding: 14px 10px 10px; margin-top: 12px; }
@@ -122,6 +137,7 @@
       <button data-v="chats"><span class="ic">💬</span>Chats</button>
       <button data-v="customers"><span class="ic">👥</span>Customers</button>
       <button data-v="report"><span class="ic">📊</span>Report</button>
+      <button data-v="team"><span class="ic">🫂</span>Team</button>
     </nav>
   </div>
 
@@ -228,6 +244,7 @@
     if (state.view === 'chats') return renderChats();
     if (state.view === 'customers') return renderCustomers();
     if (state.view === 'report') return renderReport();
+    if (state.view === 'team') return renderTeam();
   }
 
   // ---- Home ----
@@ -284,7 +301,7 @@
         (v.email ? '✉ ' + esc(v.email) + ' · ' : '') + (v.phone ? '☎ ' + esc(v.phone) : '') + '</div></div></div>';
       var msgs = (b.messages || []).map(function (m) {
         return '<div class="bub ' + m.role + '">' + esc(m.text) +
-          '<div class="t">' + fmtTime(m.created_at) + '</div></div>';
+          '<div class="t">' + fmtTime(m.created_at) + (m.via_member ? ' · via ' + esc(m.via_member) : '') + '</div></div>';
       }).join('');
       view.innerHTML = head + '<div class="transcript">' + msgs + '</div>' +
         '<div class="replyrow"><input id="replytext" maxlength="2000" placeholder="Reply as ' + esc(state.business || 'owner') + '…">' +
@@ -357,6 +374,78 @@
         '<div class="legend"><span><b>■</b> visitor messages</span><span style="color:#2AABEE"><b>■</b> your replies</span></div>' +
         '<p style="color:var(--muted);font-size:12.5px;margin-top:10px">Bars per day: visitor messages on top (blue), your replies below (light blue). Daily numbers roll up every minute.</p>';
     }).catch(function () { view.innerHTML = '<div class="empty">Could not load the report.</div>'; });
+  }
+
+  // ---- Team ----
+  function renderTeam() {
+    api('/admin/api/team?site_id=' + encodeURIComponent(state.siteId)).then(function (b) {
+      if (!b.ok) throw new Error();
+      var html = '';
+      if (b.plan !== 'premium') {
+        view.innerHTML =
+          '<div class="teamcard"><h3>🫂 Team answering</h3>' +
+          '<p>One business, many operators: everyone on your team gets the customer messages in their own Telegram, and each reply goes straight to that visitor. Up to ' + (b.member_limit || 9) + ' members plus you.</p>' +
+          '<div class="code" style="text-align:center">⭐ Premium feature</div>' +
+          '<p>Free plan stays one owner per bot. To add your team, upgrade to Premium — message @standbyimbot support or your operator.</p></div>' +
+          '<div class="item" style="cursor:default"><div class="avatar">👤</div>' +
+          '<div class="mid"><b>' + esc((b.owner && b.owner.handle) || 'Owner') + '</b>' +
+          '<span>answers customers today</span><span class="tag">Owner</span></div></div>';
+        return;
+      }
+      // owner + members
+      html += '<div class="item" style="cursor:default"><div class="avatar">👤</div>' +
+        '<div class="mid"><b>' + esc((b.owner && b.owner.handle) || 'Owner') + '</b>' +
+        '<span>you</span><span class="tag gold">Owner</span></div></div>';
+      (b.members || []).forEach(function (m) {
+        html += '<div class="item" style="cursor:default"><div class="avatar">' + esc(initials(m.display_name)) + '</div>' +
+          '<div class="mid"><b>' + esc(m.display_name || 'Member') + '</b>' +
+          '<span>joined ' + fmtTime(m.joined_at) + '</span><span class="tag">Member</span></div>' +
+          '<button class="xbtn" data-rm="' + esc(m.id) + '">Remove</button></div>';
+      });
+      var inv = b.invite;
+      html += '<div class="teamcard" style="margin-top:12px"><h3>➕ Invite a team member</h3>' +
+        '<p>Send them the link — they press Start and every customer message arrives in their Telegram too. One use, 24 hours.</p>';
+      if (inv) {
+        html += '<div class="code">' + esc(inv.code) + '</div>' +
+          (inv.deep_link ? '<a class="abtn" style="display:block;text-align:center;text-decoration:none" href="' + esc(inv.deep_link) + '">Open invite in Telegram</a>' : '') +
+          '<div style="margin-top:9px"><button class="abtn" id="copyinv">Copy code</button>' +
+          '<button class="abtn ghost" id="revinv">Revoke</button></div>' +
+          '<p style="margin-top:8px">Expires ' + fmtTime(inv.expires_at) + '</p>';
+      } else {
+        html += '<button class="abtn" id="mkinv">Create invite link</button>';
+      }
+      html += '</div>';
+      view.innerHTML = html;
+      view.querySelectorAll('[data-rm]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          btn.disabled = true;
+          api('/admin/api/team/' + btn.getAttribute('data-rm') + '?site_id=' + encodeURIComponent(state.siteId), { method: 'DELETE' })
+            .then(function (r) { if (r.ok) renderTeam(); else btn.disabled = false; })
+            .catch(function () { btn.disabled = false; });
+        });
+      });
+      var mk = document.getElementById('mkinv');
+      if (mk) mk.addEventListener('click', function () {
+        mk.disabled = true; mk.textContent = 'Creating…';
+        api('/admin/api/team/invite?site_id=' + encodeURIComponent(state.siteId), { method: 'POST' })
+          .then(function (r) { if (r.ok) renderTeam(); else { mk.disabled = false; mk.textContent = 'Create invite link'; } })
+          .catch(function () { mk.disabled = false; mk.textContent = 'Create invite link'; });
+      });
+      var cp = document.getElementById('copyinv');
+      if (cp) cp.addEventListener('click', function () {
+        var t = view.querySelector('.code');
+        var done = function () { cp.textContent = 'Copied ✓'; setTimeout(function () { cp.textContent = 'Copy code'; }, 1500); };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t.textContent).then(done, done);
+        else done();
+      });
+      var rv = document.getElementById('revinv');
+      if (rv) rv.addEventListener('click', function () {
+        rv.disabled = true;
+        api('/admin/api/team/invite?site_id=' + encodeURIComponent(state.siteId), { method: 'DELETE' })
+          .then(function (r) { if (r.ok) renderTeam(); else rv.disabled = false; })
+          .catch(function () { rv.disabled = false; });
+      });
+    }).catch(function () { view.innerHTML = '<div class="empty">Could not load the team.</div>'; });
   }
 
   function switchTab(name) {

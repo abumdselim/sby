@@ -14,7 +14,7 @@ import { sanitizeText, CLIENT_TEXT_CAP } from '../lib/sanitize';
 import { sendOwnerNotification } from '../lib/telegram';
 import { checkLimits, SESSION_LIMITS, IP_LIMITS, NEW_SESSION_COOLDOWN } from '../lib/ratelimit';
 import type { RoomApi, RateLimiter } from '../lib/ratelimit';
-import { enqueueOutbox } from '../lib/outbox';
+import { enqueueOutbox, enqueueOutboxStmt } from '../lib/outbox';
 import { tokenFor } from './telegramWebhook';
 
 const HISTORY_CAP = 25;
@@ -283,6 +283,7 @@ async function insertVisitorMessage(
     await env.DB.prepare(`UPDATE chat_messages SET telegram_message_id = ? WHERE id = ?`)
       .bind(r.messageId, messageId)
       .run();
+    await fanOutToTeam(env, site, messageId, args.sessionId, displayName, args.pageUrl, args.text, now);
     return { messageId, createdAt: now, notified: true };
   }
   // Telegram failed (down/429/5xx): row stays; outbox reconciles for 24 h.
@@ -293,7 +294,65 @@ async function insertVisitorMessage(
     chat_message_id: messageId,
     error: r.error ?? 'unknown',
   });
+  await fanOutToTeam(env, site, messageId, args.sessionId, displayName, args.pageUrl, args.text, now);
   return { messageId, createdAt: now, notified: false };
+}
+
+/** Team fan-out (premium): every active member of this business receives the
+ *  same notification card with their OWN reply anchor (message_anchors).
+ *  Free sites have no members — this is one indexed read that returns empty,
+ *  so the free-path write budget measured by the load test is unchanged.
+ *  Sends run in parallel; anchors + outbox rows commit in ONE batch. */
+async function fanOutToTeam(
+  env: Env,
+  site: SiteRow,
+  chatMessageId: string,
+  sessionId: string,
+  visitorName: string,
+  pageUrl: string | null,
+  text: string,
+  now: string,
+): Promise<void> {
+  if (!site.is_shared) return; // teams exist only on hosted (account) sites
+  const members = await env.DB.prepare(
+    `SELECT m.telegram_chat_id AS chat_id FROM team_members m
+     JOIN accounts a ON a.site_id = m.site_id
+     WHERE m.site_id = ? AND a.plan = 'premium'`,
+  )
+    .bind(site.id)
+    .all<{ chat_id: number }>();
+  if (!members.results.length) return;
+
+  const sends = await Promise.all(
+    members.results.map((m) =>
+      sendOwnerNotification(env.AUTH_BOT_TOKEN, m.chat_id, visitorName, pageUrl, text, now)
+        .then((r) => ({ chat_id: m.chat_id, r })),
+    ),
+  );
+  const stmts: D1PreparedStatement[] = [];
+  for (const { chat_id, r } of sends) {
+    if (r.ok && r.messageId) {
+      stmts.push(
+        env.DB.prepare(
+          `INSERT OR IGNORE INTO message_anchors
+           (chat_message_id, site_id, session_id, member_chat_id, telegram_message_id)
+           VALUES (?, ?, ?, ?, ?)`,
+        ).bind(chatMessageId, site.id, sessionId, chat_id, r.messageId),
+      );
+    } else {
+      stmts.push(
+        enqueueOutboxStmt(env.DB, {
+          id: newId(),
+          site_id: site.id,
+          session_id: sessionId,
+          chat_message_id: chatMessageId,
+          error: r.error ?? 'unknown',
+          memberChatId: chat_id,
+        }),
+      );
+    }
+  }
+  if (stmts.length) await env.DB.batch(stmts);
 }
 
 // ---- poll ----

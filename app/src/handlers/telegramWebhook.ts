@@ -6,7 +6,7 @@
 import type { Env, SiteRow, AccountRow, ChatMessageRow } from '../lib/types';
 import { timingSafeEqual } from '../lib/crypto';
 import { callBotApi, sanitizeForTelegram, escapeHtml, type TgUpdate, type TgMessage } from '../lib/telegram';
-import { nowIso, newId, ACCOUNT_USER_ID_RE } from '../lib/types';
+import { nowIso, newId, ACCOUNT_USER_ID_RE, TEAM_INVITE_CODE_RE, MAX_TEAM_MEMBERS } from '../lib/types';
 import type { OwnerPusher } from '../lib/ratelimit';
 import { jsonErr } from '../lib/types';
 
@@ -72,9 +72,11 @@ export async function handleTelegramWebhook(
  *
  * /start handling on the shared bot:
  *   - /start <user_id>       → authenticate a REGISTERED account (hosted flow)
+ *   - /start <invite_code>   → join a business's team as an operator (premium)
  *   - /start <site_key>      → claim that specific site for this chat (wizard flow)
  *   - bare /start            → welcome + onboarding hint (no binding)
- * A bare message that is exactly a user ID (sb-…) also authenticates.
+ * A bare message that is exactly a user ID (sb-…) or a team invite code
+ * (tm-…) also authenticates / joins.
  * Replies route by anchor within THIS owner's sites only.
  */
 export async function handleSharedWebhook(request: Request, env: Env): Promise<Response> {
@@ -107,11 +109,17 @@ export async function handleSharedWebhook(request: Request, env: Env): Promise<R
   }
 
   // A bare message that is exactly a registered user ID authenticates the
-  // account (hosted flow: register on the site → copy the sb-… ID → send it).
+  // account (hosted flow: register on the site → copy the sb-… ID → send it);
+  // one that is exactly a team invite code joins that business's team.
   const trimmed = msg.text.trim();
   if (ACCOUNT_USER_ID_RE.test(trimmed)) {
     await handleAccountAuth(env, trimmed, chatId, fromId, msg);
     console.log(JSON.stringify({ route: 'shared-webhook', site_id: null, ms: Date.now() - started, status: 200, auth: true }));
+    return Response.json({ ok: true });
+  }
+  if (TEAM_INVITE_CODE_RE.test(trimmed)) {
+    await handleTeamJoin(env, trimmed, chatId, fromId, msg);
+    console.log(JSON.stringify({ route: 'shared-webhook', site_id: null, ms: Date.now() - started, status: 200, team_join: true }));
     return Response.json({ ok: true });
   }
 
@@ -157,6 +165,12 @@ async function handleSharedStart(
   // /start <user_id>: authenticate a REGISTERED account (hosted flow).
   if (ACCOUNT_USER_ID_RE.test(arg)) {
     await handleAccountAuth(env, arg, chatId, fromId, msg);
+    return;
+  }
+
+  // /start <invite_code>: join a business's team (premium team answering).
+  if (TEAM_INVITE_CODE_RE.test(arg)) {
+    await handleTeamJoin(env, arg, chatId, fromId, msg);
     return;
   }
 
@@ -211,60 +225,254 @@ async function routeSharedMessage(
   )
     .bind(chatId)
     .first<{ id: string }>();
-  if (!mySite) return; // no shared site claimed: stay silent
+  if (mySite) {
+    // Ownership check: chat must belong to the claimed user.
+    const owner = await env.DB.prepare(
+      `SELECT owner_telegram_user_id FROM sites WHERE owner_chat_id = ? LIMIT 1`,
+    )
+      .bind(chatId)
+      .first<{ owner_telegram_user_id: number | null }>();
+    if (!owner?.owner_telegram_user_id || owner.owner_telegram_user_id !== fromId) return;
 
-  // Ownership check: chat must belong to the claimed user.
-  const owner = await env.DB.prepare(
-    `SELECT owner_telegram_user_id FROM sites WHERE owner_chat_id = ? LIMIT 1`,
-  )
-    .bind(chatId)
-    .first<{ owner_telegram_user_id: number | null }>();
-  if (!owner?.owner_telegram_user_id || owner.owner_telegram_user_id !== fromId) return;
+    if (!msg.reply_to_message) {
+      // Non-reply from an owner with a claimed shared site: gentle guidance,
+      // never a broadcast.
+      await callBotApi('sendMessage', env.AUTH_BOT_TOKEN, {
+        chat_id: chatId,
+        text: 'Reply under a customer\u2019s message so Standby knows where to send it.',
+      });
+      return;
+    }
 
-  if (!msg.reply_to_message) {
-    // Non-reply from an owner with a claimed shared site: gentle guidance,
-    // never a broadcast.
-    await callBotApi('sendMessage', env.AUTH_BOT_TOKEN, {
+    // R1: the reply anchors to one notification. telegram_message_id is
+    // unique only within one chat, and this chat is the tenant scope.
+    const anchor = msg.reply_to_message.message_id;
+    const target = await env.DB.prepare(
+      `SELECT m.id AS message_id, m.session_id, m.site_id
+       FROM chat_messages m JOIN sites s ON s.id = m.site_id
+       WHERE s.owner_chat_id = ? AND s.is_shared = 1 AND m.telegram_message_id = ?`,
+    )
+      .bind(chatId, anchor)
+      .first<{ message_id: string; session_id: string; site_id: string }>();
+    if (!target) {
+      await callBotApi('sendMessage', env.AUTH_BOT_TOKEN, {
+        chat_id: chatId,
+        text: "I couldn't match that reply to a customer's message. Reply directly under a customer notification so Standby knows where to send it.",
+      });
+      return;
+    }
+
+    const clean = sanitizeForTelegram(msg.text ?? '');
+    const id = newId();
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO chat_messages
+         (id, site_id, session_id, role, text, telegram_message_id, delivery_status, created_at)
+         VALUES (?, ?, ?, 'owner', ?, NULL, 'read', ?)`,
+      ).bind(id, target.site_id, target.session_id, clean, nowIso()),
+      env.DB.prepare(
+        `UPDATE chat_messages SET delivery_status = 'read'
+         WHERE site_id = ? AND session_id = ? AND role = 'visitor' AND delivery_status IN ('sent','delivered')`,
+      ).bind(target.site_id, target.session_id),
+      env.DB.prepare(`UPDATE sessions SET last_message_at = ? WHERE id = ?`).bind(nowIso(), target.session_id),
+    ]);
+    const stub = env.SESSION_ROOM.get(env.SESSION_ROOM.idFromName(target.session_id)) as unknown as OwnerPusher;
+    await stub.pushOwnerMessage(clean, id, null).catch(() => undefined);
+    return;
+  }
+
+  // Not an owner chat: maybe a TEAM MEMBER of some business (premium).
+  await routeTeamMemberMessage(env, msg, chatId, fromId);
+}
+
+/** Team member routing (premium team answering). The member's OWN chat id is
+ *  the tenant scope: message_anchors keys every anchor to member_chat_id, so
+ *  a member can only resolve notifications delivered to their own chat —
+ *  cross-tenant and cross-member misrouting is structurally impossible.
+ *  Membership AND plan are re-verified at reply time, so removal or a
+ *  downgrade pauses the member instantly. */
+async function routeTeamMemberMessage(
+  env: Env,
+  msg: TgMessage,
+  chatId: number,
+  fromId: number,
+): Promise<void> {
+  const token = env.AUTH_BOT_TOKEN;
+
+  if (msg.reply_to_message) {
+    // R1 for teams: the anchor lookup is keyed by THIS member's chat.
+    const anchor = msg.reply_to_message.message_id;
+    const target = await env.DB.prepare(
+      `SELECT site_id, session_id FROM message_anchors
+       WHERE member_chat_id = ? AND telegram_message_id = ?`,
+    )
+      .bind(chatId, anchor)
+      .first<{ site_id: string; session_id: string }>();
+
+    if (target) {
+      // Re-verify at reply time: still a member AND the business still premium.
+      const member = await env.DB.prepare(
+        `SELECT m.display_name FROM team_members m
+         JOIN accounts a ON a.site_id = m.site_id
+         WHERE m.site_id = ? AND m.telegram_chat_id = ? AND m.telegram_user_id = ?
+           AND a.plan = 'premium'`,
+      )
+        .bind(target.site_id, chatId, fromId)
+        .first<{ display_name: string | null }>();
+      if (!member) return; // removed or plan lapsed: silent
+
+      const clean = sanitizeForTelegram(msg.text ?? '');
+      const id = newId();
+      await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO chat_messages
+           (id, site_id, session_id, role, text, telegram_message_id, delivery_status, via_member, created_at)
+           VALUES (?, ?, ?, 'owner', ?, NULL, 'read', ?, ?)`,
+        ).bind(id, target.site_id, target.session_id, clean, member.display_name, nowIso()),
+        env.DB.prepare(
+          `UPDATE chat_messages SET delivery_status = 'read'
+           WHERE site_id = ? AND session_id = ? AND role = 'visitor' AND delivery_status IN ('sent','delivered')`,
+        ).bind(target.site_id, target.session_id),
+        env.DB.prepare(`UPDATE sessions SET last_message_at = ? WHERE id = ?`).bind(nowIso(), target.session_id),
+      ]);
+      const stub = env.SESSION_ROOM.get(env.SESSION_ROOM.idFromName(target.session_id)) as unknown as OwnerPusher;
+      await stub.pushOwnerMessage(clean, id, null).catch(() => undefined);
+      return;
+    }
+
+    // No anchor in THIS chat: if they're a member anywhere, explain — else
+    // stay silent (strangers must learn nothing about teams that exist).
+    const memberAnywhere = await memberScopeExists(env, chatId, fromId);
+    if (memberAnywhere) {
+      await callBotApi('sendMessage', token, {
+        chat_id: chatId,
+        text: "I couldn't match that reply to a customer's message. Reply directly under a customer notification so Standby knows where to send it.",
+      });
+    }
+    return;
+  }
+
+  // Non-reply from a member: gentle guidance, never a broadcast.
+  const memberAnywhere = await memberScopeExists(env, chatId, fromId);
+  if (memberAnywhere) {
+    await callBotApi('sendMessage', token, {
       chat_id: chatId,
       text: 'Reply under a customer\u2019s message so Standby knows where to send it.',
     });
+  }
+}
+
+/** Does this chat + user form a live (premium) membership anywhere? Used only
+ *  to decide whether the bot may explain itself — never for routing. */
+async function memberScopeExists(env: Env, chatId: number, fromId: number): Promise<boolean> {
+  const row = await env.DB.prepare(
+    `SELECT 1 AS x FROM team_members m
+     JOIN accounts a ON a.site_id = m.site_id
+     WHERE m.telegram_chat_id = ? AND m.telegram_user_id = ? AND a.plan = 'premium'
+     LIMIT 1`,
+  )
+    .bind(chatId, fromId)
+    .first<{ x: number }>();
+  return !!row;
+}
+
+/** Join a business's team with an owner-issued invite code (premium).
+ *  Possession of the unguessable code = authorization (same rule as site
+ *  keys and user ids). Single use, 24 h TTL, member cap enforced. */
+async function handleTeamJoin(
+  env: Env,
+  code: string,
+  chatId: number,
+  fromId: number,
+  msg: TgMessage,
+): Promise<void> {
+  const token = env.AUTH_BOT_TOKEN;
+  const invite = await env.DB.prepare(
+    `SELECT i.*, a.plan, a.business_name
+     FROM team_invites i JOIN accounts a ON a.site_id = i.site_id
+     WHERE i.code = ?`,
+  )
+    .bind(code)
+    .first<{ site_id: string; plan: string; business_name: string; expires_at: string; used_at: string | null }>();
+
+  if (!invite) {
+    await callBotApi('sendMessage', token, {
+      chat_id: chatId,
+      text: "I don't recognize that invite code. Ask the business owner for a fresh one from their dashboard.",
+    });
     return;
   }
-
-  // R1: the reply anchors to one notification. telegram_message_id is
-  // unique only within one chat, and this chat is the tenant scope.
-  const anchor = msg.reply_to_message.message_id;
-  const target = await env.DB.prepare(
-    `SELECT m.id AS message_id, m.session_id, m.site_id
-     FROM chat_messages m JOIN sites s ON s.id = m.site_id
-     WHERE s.owner_chat_id = ? AND s.is_shared = 1 AND m.telegram_message_id = ?`,
-  )
-    .bind(chatId, anchor)
-    .first<{ message_id: string; session_id: string; site_id: string }>();
-  if (!target) {
-    await callBotApi('sendMessage', env.AUTH_BOT_TOKEN, {
+  if (invite.used_at) {
+    await callBotApi('sendMessage', token, {
       chat_id: chatId,
-      text: "I couldn't match that reply to a customer's message. Reply directly under a customer notification so Standby knows where to send it.",
+      text: 'This invite has already been used. Ask the owner to create a new one in their dashboard (Team tab).',
+    });
+    return;
+  }
+  if (Date.parse(invite.expires_at) < Date.now()) {
+    await callBotApi('sendMessage', token, {
+      chat_id: chatId,
+      text: 'This invite has expired. Ask the owner to create a new one in their dashboard (Team tab).',
+    });
+    return;
+  }
+  if (invite.plan !== 'premium') {
+    // The plan was downgraded after the invite was issued.
+    await callBotApi('sendMessage', token, {
+      chat_id: chatId,
+      text: 'Team answering is a premium feature and this business is no longer premium. 📈 The owner can upgrade at https://try.standby.im/register/ (or contact support).',
     });
     return;
   }
 
-  const clean = sanitizeForTelegram(msg.text ?? '');
-  const id = newId();
+  // The owner clicking their own invite would double-notify them.
+  const site = await env.DB.prepare(`SELECT owner_telegram_user_id FROM sites WHERE id = ?`)
+    .bind(invite.site_id)
+    .first<{ owner_telegram_user_id: number | null }>();
+  if (site?.owner_telegram_user_id === fromId) {
+    await callBotApi('sendMessage', token, {
+      chat_id: chatId,
+      text: 'You already own this business — its customer messages arrive right here. ✅',
+    });
+    return;
+  }
+
+  // Member cap: owner + MAX_TEAM_MEMBERS operators.
+  const count = await env.DB.prepare(`SELECT COUNT(*) AS c FROM team_members WHERE site_id = ?`)
+    .bind(invite.site_id)
+    .first<{ c: number }>();
+  if ((count?.c ?? 0) >= MAX_TEAM_MEMBERS) {
+    await callBotApi('sendMessage', token, {
+      chat_id: chatId,
+      text: `This team is full (owner + ${MAX_TEAM_MEMBERS} members). The owner can remove a member in the dashboard's Team tab first.`,
+    });
+    return;
+  }
+
+  // Bind the member + consume the invite + capture identity — one atomic
+  // batch. UNIQUE(site_id, telegram_user_id) keeps a re-join idempotent
+  // (an invite is single-use, so this only fires on a live second invite).
+  const handle = msg.from?.username ?? msg.from?.first_name ?? 'member';
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO chat_messages
-       (id, site_id, session_id, role, text, telegram_message_id, delivery_status, created_at)
-       VALUES (?, ?, ?, 'owner', ?, NULL, 'read', ?)`,
-    ).bind(id, target.site_id, target.session_id, clean, nowIso()),
+      `INSERT INTO team_members (id, site_id, telegram_user_id, telegram_chat_id, display_name, joined_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(site_id, telegram_user_id) DO NOTHING`,
+    ).bind(newId(), invite.site_id, fromId, chatId, handle, nowIso()),
+    env.DB.prepare(`UPDATE team_invites SET used_at = ? WHERE site_id = ?`).bind(nowIso(), invite.site_id),
     env.DB.prepare(
-      `UPDATE chat_messages SET delivery_status = 'read'
-       WHERE site_id = ? AND session_id = ? AND role = 'visitor' AND delivery_status IN ('sent','delivered')`,
-    ).bind(target.site_id, target.session_id),
-    env.DB.prepare(`UPDATE sessions SET last_message_at = ? WHERE id = ?`).bind(nowIso(), target.session_id),
+      `INSERT INTO admin_users (telegram_user_id, handle, created_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(telegram_user_id) DO UPDATE SET handle = excluded.handle`,
+    ).bind(fromId, handle, nowIso()),
   ]);
-  const stub = env.SESSION_ROOM.get(env.SESSION_ROOM.idFromName(target.session_id)) as unknown as OwnerPusher;
-  await stub.pushOwnerMessage(clean, id, null).catch(() => undefined);
+
+  await callBotApi('sendMessage', token, {
+    chat_id: chatId,
+    text: `✅ You're now answering for <b>${escapeHtml(invite.business_name)}</b>!\n\nCustomer messages from their website arrive here too — reply under any notification and your answer goes straight to that visitor.\n\nLeave anytime: ask the owner to remove you from their dashboard's Team tab.`,
+    parse_mode: 'HTML',
+    disable_web_page_preview: true,
+  });
 }
 
 /** Authenticate a REGISTERED account inside the shared bot: binds this

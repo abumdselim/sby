@@ -11,7 +11,7 @@
 // don't reveal existence.
 
 import type { Env, SiteRow, SiteConfigRow, ChatMessageRow, SessionRow, VisitorRow } from '../lib/types';
-import { ApiError, jsonOk, newId, newSiteKey, nowIso } from '../lib/types';
+import { ApiError, jsonOk, newId, newSiteKey, newTeamInviteCode, MAX_TEAM_MEMBERS, nowIso } from '../lib/types';
 import { hmacHex, sealSecret, openSecret, redactToken, timingSafeEqual, ipHash } from '../lib/crypto';
 import { callBotApi, setWebhookWithSecret, getBotUsername, deleteWebhook } from '../lib/telegram';
 import { checkLimits } from '../lib/ratelimit';
@@ -517,6 +517,99 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
       .bind(site.id, site.id, site.id, site.id, site.id, day0)
       .first<{ total_chats: number; total_messages: number; total_replies: number; total_customers: number; messages_today: number }>();
     return jsonOk({ daily: daily.results, totals: totals ?? { total_chats: 0, total_messages: 0, total_replies: 0, total_customers: 0, messages_today: 0 } });
+  }
+
+  // ---- team answering (premium) ----
+  // One business, multiple operators. Free plan: one owner chat only.
+
+  // GET /admin/api/team?site_id= — members + live invite + plan
+  if (head === 'team' && !parts[1] && method === 'GET') {
+    const site = await requireOwnedSite(request, env, url.searchParams.get('site_id') ?? '');
+    const acct = await env.DB.prepare(`SELECT plan, business_name FROM accounts WHERE site_id = ?`)
+      .bind(site.id)
+      .first<{ plan: string; business_name: string }>();
+    const members = await env.DB.prepare(
+      `SELECT id, display_name, telegram_user_id, joined_at FROM team_members
+       WHERE site_id = ? ORDER BY joined_at ASC`,
+    )
+      .bind(site.id)
+      .all();
+    const ownerHandle = site.owner_telegram_user_id
+      ? (await env.DB.prepare(`SELECT handle FROM admin_users WHERE telegram_user_id = ?`)
+          .bind(site.owner_telegram_user_id)
+          .first<{ handle: string }>())?.handle ?? null
+      : null;
+    const inviteRow = await env.DB.prepare(
+      `SELECT code, expires_at, used_at FROM team_invites WHERE site_id = ?`,
+    )
+      .bind(site.id)
+      .first<{ code: string; expires_at: string; used_at: string | null }>();
+    let invite: { code: string; expires_at: string; deep_link: string | null } | null = null;
+    if (inviteRow && !inviteRow.used_at && Date.parse(inviteRow.expires_at) >= Date.now()) {
+      const username = await getBotUsername(env.AUTH_BOT_TOKEN);
+      invite = {
+        code: inviteRow.code,
+        expires_at: inviteRow.expires_at,
+        deep_link: username ? `https://t.me/${username}?start=${inviteRow.code}` : null,
+      };
+    }
+    return jsonOk({
+      plan: acct?.plan ?? 'free',
+      owner: { handle: ownerHandle },
+      members: members.results,
+      invite,
+      member_limit: MAX_TEAM_MEMBERS,
+    });
+  }
+
+  // POST /admin/api/team/invite?site_id= — issue (or replace) the invite
+  if (head === 'team' && parts[1] === 'invite' && method === 'POST') {
+    const site = await requireOwnedSite(request, env, url.searchParams.get('site_id') ?? '');
+    const acct = await env.DB.prepare(`SELECT plan FROM accounts WHERE site_id = ?`)
+      .bind(site.id)
+      .first<{ plan: string }>();
+    if (!acct || acct.plan !== 'premium') {
+      throw new ApiError(403, 'quota_exceeded', 'Team answering is a premium feature — multiple people answering one bot. Upgrade to add team members.');
+    }
+    const count = await env.DB.prepare(`SELECT COUNT(*) AS c FROM team_members WHERE site_id = ?`)
+      .bind(site.id)
+      .first<{ c: number }>();
+    if ((count?.c ?? 0) >= MAX_TEAM_MEMBERS) {
+      throw new ApiError(403, 'quota_exceeded', `Team is full (owner + ${MAX_TEAM_MEMBERS} members) — remove one first`);
+    }
+
+    let code = newTeamInviteCode();
+    for (let i = 0; i < 5; i++) {
+      const clash = await env.DB.prepare(`SELECT 1 AS x FROM team_invites WHERE code = ?`).bind(code).first();
+      if (!clash) break;
+      code = newTeamInviteCode();
+    }
+    const expiresAt = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+    await env.DB.prepare(
+      `INSERT INTO team_invites (site_id, code, created_at, expires_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(site_id) DO UPDATE SET code = excluded.code, created_at = excluded.created_at,
+         expires_at = excluded.expires_at, used_at = NULL`,
+    )
+      .bind(site.id, code, nowIso(), expiresAt)
+      .run();
+    const username = await getBotUsername(env.AUTH_BOT_TOKEN);
+    return jsonOk({ code, expires_at: expiresAt, deep_link: username ? `https://t.me/${username}?start=${code}` : null });
+  }
+
+  // DELETE /admin/api/team/invite?site_id= — revoke the live invite
+  if (head === 'team' && parts[1] === 'invite' && method === 'DELETE') {
+    const site = await requireOwnedSite(request, env, url.searchParams.get('site_id') ?? '');
+    await env.DB.prepare(`DELETE FROM team_invites WHERE site_id = ?`).bind(site.id).run();
+    return jsonOk({ revoked: true });
+  }
+
+  // DELETE /admin/api/team/:memberId?site_id= — remove a member
+  if (head === 'team' && parts[1] && method === 'DELETE') {
+    const site = await requireOwnedSite(request, env, url.searchParams.get('site_id') ?? '');
+    const r = await env.DB.prepare(`DELETE FROM team_members WHERE id = ? AND site_id = ?`)
+      .bind(parts[1]!, site.id)
+      .run();
+    return jsonOk({ removed: (r.meta?.changes ?? 0) > 0 });
   }
 
   return jsonOk({ fallback: true, path });
