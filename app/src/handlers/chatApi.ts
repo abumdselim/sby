@@ -253,7 +253,9 @@ async function insertVisitorMessage(
     return { messageId, createdAt: now, notified: false };
   }
 
-  const token = await tokenFor(env, site);
+  // Shared-bot sites notify through the deployment bot's token; bring-your-
+  // own-bot sites decrypt their sealed token. Same R1 anchor either way.
+  const token = site.is_shared ? env.AUTH_BOT_TOKEN : await tokenFor(env, site);
   if (!token) return { messageId, createdAt: now, notified: false };
 
   const displayName = args.name ?? 'Visitor';

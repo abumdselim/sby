@@ -5,7 +5,7 @@
 
 import type { Env } from './lib/types';
 import { errToResponse, jsonErr } from './lib/types';
-import { handleTelegramWebhook } from './handlers/telegramWebhook';
+import { handleTelegramWebhook, handleSharedWebhook } from './handlers/telegramWebhook';
 import { handleBootstrap, handleChatPost, handlePoll } from './handlers/chatApi';
 import { handleWsUpgrade } from './handlers/wsUpgrade';
 import { handleAdmin } from './handlers/adminApi';
@@ -23,10 +23,15 @@ export default {
     const path = url.pathname;
 
     try {
-      // Group D — webhook (before generic /api matching)
+      // Group D — webhooks (before generic /api matching)
       const hookMatch = /^\/api\/telegram-webhook\/([A-Za-z0-9_-]{1,64})$/.exec(path);
       if (hookMatch && request.method === 'POST') {
         const res = await handleTelegramWebhook(request, env, hookMatch[1]!);
+        logLine(path, null, started, res.status);
+        return res;
+      }
+      if (path === '/api/telegram-shared-webhook' && request.method === 'POST') {
+        const res = await handleSharedWebhook(request, env);
         logLine(path, null, started, res.status);
         return res;
       }

@@ -91,6 +91,20 @@ One-line-per-task build log so nothing from the prompt series gets missed or don
 
 **Result: 22/22 green, typecheck clean.**
 
+## Pass 2 — shared bot + dark mode (2026-12-25)
+
+- ✅ Migration `0005_shared_bot.sql`: `sites.is_shared`, anchor lookup index
+- ✅ `POST /api/telegram-shared-webhook`: one deployment bot (@standbyimbot) serves every owner; **chat id IS the tenant key** — replies route within `owner_chat_id = chat.id` scope only, so cross-tenant reads are impossible by construction
+- ✅ Shared `/start`: `/start <site_key>` claims (site keys are 26-char unguessable → possession = authorization); bare `/start` = welcome only; a second chat can never steal a claimed site
+- ✅ Send path: shared sites notify through `AUTH_BOT_TOKEN` (in request path AND outbox drain); bring-your-own-bot path unchanged
+- ✅ Wizard: **no token needed** — empty token = shared site; verify-webhook returns the shared deep link instead of registering a per-site webhook
+- ✅ `requireOwnedSite` fixed: ownership from `sites.owner_telegram_user_id` (set at creation), not an admin_users JOIN — wizard steps work before the Telegram claim
+- ✅ Dark mode everywhere: landing (deep navy `#0B111C`), dashboard SPA, widget chat window, 404; brand assets from the uploaded logo pack (`public/brand/`: icon, favicon, wordmark-white, og-image)
+- ✅ Launcher button now shows the Standby logo mark + `aria-expanded`
+- ✅ 9 new tests (S1–S7 + secret + spoof) — **31/31 green**, typecheck clean
+- ✅ Deployed: migration applied, `SHARED_WEBHOOK_SECRET` set, shared webhook registered on @standbyimbot, demo site switched to `is_shared = 1`
+- ✅ Live smoke: 7/7 green + live round-trip on shared mode
+
 ## Deferred (not promised by any prompt)
 
 - Load test (P5's "public capacity number") — needs sustained traffic; deferred deliberately

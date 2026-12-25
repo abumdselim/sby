@@ -5,7 +5,7 @@ Two audiences: **site owners** (using the widget) and **operators** (running the
 ## Owners
 
 **A visitor message never arrived in Telegram.**
-Reply under a notification only works once the bot is yours. Check the dashboard: the site row must say **connected**, not **setup**. If it says setup, open the wizard link again and press Start on the bot. Messages that arrived while the site was unclaimed are not lost — they sit in the outbox queue and deliver after you claim.
+Check the dashboard: the site row must say **connected**, not **setup**. If it says setup, open the wizard's Start link again (shared sites: the link opens @standbyimbot with your site key — just press Start; own-bot sites: same, on your own bot). Messages that arrived while the site was unclaimed are not lost — they sit in the outbox queue and deliver after you claim (within ~5 minutes).
 
 **I replied in Telegram but the visitor didn't get it.**
 You must reply **directly under the customer's notification card** (the “↩ Reply under this notification” hint marks it). A bare message typed into the chat goes nowhere — by design, so replies can never be broadcast to the wrong visitor. If you forwarded or deleted the card, the bot will tell you it couldn't match the reply.
@@ -26,6 +26,15 @@ Rate limits: 10 messages/minute, 100/hour, 1000/day per visitor, plus 3 in the f
 Dashboard → site → Delete. This removes the webhook, then cascades: config, sessions, messages, visitors, outbox rows. Sites can be re-added immediately.
 
 ## Operators
+
+**Bot modes.** Sites are either **shared** (`is_shared=1`, served by @standbyimbot through `/api/telegram-shared-webhook`) or **own-bot** (per-site webhook `/api/telegram-webhook/<site_key>` with a per-site secret). The shared webhook's secret is the `SHARED_WEBHOOK_SECRET` Worker secret; registering it is:
+```bash
+curl -s "https://api.telegram.org/bot<AUTH_BOT_TOKEN>/setWebhook" \
+  -d 'url=https://try.standby.im/api/telegram-shared-webhook' \
+  -d 'secret_token=<SHARED_WEBHOOK_SECRET>' \
+  -d 'allowed_updates=["message"]' -d 'drop_pending_updates=true'
+```
+Tenant isolation on the shared bot is structural: a reply routes only within `owner_chat_id = <that chat>` — another owner's anchor id simply does not exist in scope.
 
 **`GET /api/health` returns `{"ok":true,"db":false}`.**
 D1 is unreachable or migrations didn't apply. Run `npx wrangler d1 migrations apply standby-db --remote` and re-check. If D1 is fine, the Worker's `DB` binding in `wrangler.jsonc` has the wrong `database_id`.

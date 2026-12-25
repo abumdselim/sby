@@ -54,16 +54,17 @@ async function requireAdmin(request: Request, env: Env): Promise<number> {
   return id;
 }
 
-/** Ownership derived from the session — never from a client-supplied site_id. */
+/** Ownership derived from the session — never from a client-supplied site_id.
+ *  Sites are OWNED at creation (owner_telegram_user_id from the session);
+ *  the /start claim later binds the chat id. Unclaimed sites still belong
+ *  to their creator, so the wizard works before Start is pressed. */
 async function requireOwnedSite(request: Request, env: Env, siteId: string): Promise<SiteRow> {
   const tgUserId = await requireAdmin(request, env);
   const site = await env.DB.prepare(
-    `SELECT s.*, au.telegram_user_id AS owner_tg FROM sites s
-     JOIN admin_users au ON au.telegram_user_id = s.owner_telegram_user_id
-     WHERE s.id = ? AND au.telegram_user_id = ?`,
+    `SELECT * FROM sites WHERE id = ? AND owner_telegram_user_id = ?`,
   )
     .bind(siteId, tgUserId)
-    .first<SiteRow & { owner_tg: number }>();
+    .first<SiteRow>();
   if (!site) throw new ApiError(404, 'not_found', 'no such site'); // 404, not 403
   return site;
 }
@@ -175,12 +176,15 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
 
   // ---- everything below requires the admin session ----
 
-  // POST /admin/api/sites {bot_token} — wizard step a
+  // POST /admin/api/sites {bot_token?} — wizard step a
+  // No bot_token → shared-bot site (the deployment bot serves it; the owner
+  // just presses Start). With bot_token → bring-your-own-bot site.
   if (head === 'sites' && method === 'POST') {
     const tgUserId = await requireAdmin(request, env);
     const body = (await request.json().catch(() => null)) as { bot_token?: string } | null;
     const botToken = body?.bot_token ?? '';
-    if (!BOT_TOKEN_RE.test(botToken)) throw new ApiError(400, 'bad_request', 'token format is 123456789:AAAA…');
+    const shared = !botToken;
+    if (!shared && !BOT_TOKEN_RE.test(botToken)) throw new ApiError(400, 'bad_request', 'token format is 123456789:AAAA…');
 
     // quota: max_sites default 3
     await env.DB.prepare(
@@ -200,32 +204,61 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
       throw new ApiError(403, 'quota_exceeded', 'site limit reached');
     }
 
-    const username = await getBotUsername(botToken);
-    if (!username) throw new ApiError(400, 'bad_request', 'Telegram rejected that token');
+    let username: string | null = null;
+    if (!shared) {
+      username = await getBotUsername(botToken);
+      if (!username) throw new ApiError(400, 'bad_request', 'Telegram rejected that token');
+    }
 
     const id = newId();
     const siteKey = newSiteKey();
-    const envelope = await sealSecret(env.MASTER_SECRET, botToken);
+    const envelope = shared ? null : await sealSecret(env.MASTER_SECRET, botToken);
     await env.DB.batch([
       env.DB.prepare(
-        `INSERT INTO sites (id, owner_telegram_user_id, site_key, telegram_bot_token, is_active, created_at)
-         VALUES (?, NULL, ?, ?, 1, ?)`,
-      ).bind(id, siteKey, envelope, nowIso()),
+        `INSERT INTO sites (id, owner_telegram_user_id, site_key, telegram_bot_token, is_shared, is_active, created_at)
+         VALUES (?, ?, ?, ?, ?, 1, ?)`,
+      ).bind(id, tgUserId, siteKey, envelope, shared ? 1 : 0, nowIso()),
       env.DB.prepare(
         `INSERT INTO site_configs (site_id) VALUES (?)`,
       ).bind(id),
     ]);
-    return jsonOk({ site_id: id, site_key: siteKey, bot: `@${username}`, token_preview: redactToken(botToken) });
+    return jsonOk({
+      site_id: id,
+      site_key: siteKey,
+      shared,
+      bot: username ? `@${username}` : null,
+      token_preview: shared ? null : redactToken(botToken),
+    });
   }
 
   // POST /admin/api/sites/:id/verify-webhook — wizard step b
+  // Shared sites: NO per-site webhook — the deployment bot's single shared
+  // webhook carries every tenant, keyed by chat id. The claim link targets
+  // the shared bot with the site key as the /start payload.
   if (head === 'sites' && parts[1] && parts[2] === 'verify-webhook' && method === 'POST') {
     const site = await requireOwnedSite(request, env, parts[1]!);
+    const startToken = (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, '').slice(0, 26);
+
+    if (site.is_shared) {
+      const username = await getBotUsername(env.AUTH_BOT_TOKEN);
+      await env.DB.prepare(
+        `UPDATE sites SET start_token = ?, start_token_expires_at = ? WHERE id = ?`,
+      )
+        .bind(startToken, new Date(Date.now() + 15 * 60 * 1000).toISOString(), site.id)
+        .run();
+      return jsonOk({
+        shared: true,
+        start_token: startToken,
+        deep_link: `https://t.me/${username}?start=${site.site_key}`,
+        site_key: site.site_key,
+        bot: username ? `@${username}` : null,
+      });
+    }
+
     const token = await openSecret(env.MASTER_SECRET, site.telegram_bot_token!);
     const secret = Array.from(crypto.getRandomValues(new Uint8Array(24)), (x) => x.toString(16).padStart(2, '0')).join('');
-    const startToken = (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, '').slice(0, 26);
-    const host = env.WORKER_HOST ?? new URL(request.url).origin;
-    const r = await setWebhookWithSecret(token, host, site.site_key, secret);
+    const host2 = env.WORKER_HOST ?? new URL(request.url).origin;
+    const r = await setWebhookWithSecret(token, host2, site.site_key, secret);
     if (!r.ok) throw new ApiError(400, 'bad_request', r.description ?? 'setWebhook failed');
     await env.DB.prepare(
       `UPDATE sites SET webhook_secret = ?, start_token = ?, start_token_expires_at = ? WHERE id = ?`,

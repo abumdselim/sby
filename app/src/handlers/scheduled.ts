@@ -31,20 +31,19 @@ export async function runScheduledTick(env: Env): Promise<void> {
 async function drainOutbox(env: Env): Promise<void> {
   const now = nowIso();
   const rows = await env.DB.prepare(
-    `SELECT p.*, s.telegram_bot_token, st.owner_chat_id
+    `SELECT p.*, s.telegram_bot_token, s.is_shared, s.owner_chat_id
      FROM pending_notifications p
      JOIN sites s ON s.id = p.site_id
-     LEFT JOIN sites st ON st.id = p.site_id
      WHERE p.next_attempt_at <= ? AND p.attempts < ?
      ORDER BY p.created_at ASC LIMIT ?`,
   )
     .bind(now, MAX_ATTEMPTS, DRAIN_BATCH)
-    .all<PendingRow & { telegram_bot_token: string | null; owner_chat_id: number | null }>();
+    .all<PendingRow & { telegram_bot_token: string | null; is_shared: number; owner_chat_id: number | null }>();
   if (rows.results.length === 0) return;
 
   for (const row of rows.results) {
-    if (!row.telegram_bot_token) {
-      // Site deleted mid-flight: park it.
+    if (!row.is_shared && !row.telegram_bot_token) {
+      // Bring-your-own-bot site deleted mid-flight: park it.
       await markAttemptFailed(env.DB, row.id, row.attempts, 'site gone');
       continue;
     }
@@ -64,7 +63,9 @@ async function drainOutbox(env: Env): Promise<void> {
       continue;
     }
     try {
-      const token = await openSecret(env.MASTER_SECRET, row.telegram_bot_token);
+      const token = row.is_shared
+        ? env.AUTH_BOT_TOKEN
+        : await openSecret(env.MASTER_SECRET, row.telegram_bot_token!);
       const msg = await env.DB.prepare(
         `SELECT m.text, m.created_at, s.page_url, v.display_name
          FROM chat_messages m

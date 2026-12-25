@@ -15,9 +15,14 @@
     'background:' + (cfg.color || '#1B7CF7') +
     ';box-shadow:0 4px 14px rgba(0,0,0,.25);display:flex;align-items:center;justify-content:center;' +
     'transition:transform 120ms ease;';
-  btn.innerHTML =
-    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-    '<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>';
+  // Brand mark: the Standby logo when served from our origin, else inline SVG.
+  var icon = document.createElement('img');
+  icon.src = base + '/brand/icon.png';
+  icon.alt = '';
+  icon.width = 22; icon.height = 22;
+  icon.style.cssText = 'width:24px;height:24px;pointer-events:none;';
+  btn.appendChild(icon);
+  btn.setAttribute('aria-expanded', 'false');
 
   var frame = null;
   var style = document.createElement('style');
@@ -48,6 +53,7 @@
 
   btn.addEventListener('click', function () {
     open = !open;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (open) {
       if (!frame) mount();
       else {

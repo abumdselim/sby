@@ -26,6 +26,7 @@ export default defineConfig(async () => {
             MASTER_SECRET: 'test-master-secret',
             IP_PEPPER: 'test-ip-pepper',
             AUTH_BOT_TOKEN: '123456:TEST-AUTH-BOT-TOKEN',
+            SHARED_WEBHOOK_SECRET: 'test-shared-secret',
           },
         },
       }),

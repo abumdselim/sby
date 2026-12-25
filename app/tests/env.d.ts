@@ -18,6 +18,7 @@ declare global {
       MASTER_SECRET: string;
       IP_PEPPER: string;
       AUTH_BOT_TOKEN: string;
+      SHARED_WEBHOOK_SECRET: string;
       WORKER_HOST?: string;
       TEST_MIGRATIONS: Array<{ name: string; queries: string[] }>;
     }

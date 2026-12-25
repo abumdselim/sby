@@ -9,8 +9,9 @@ export interface Env {
   ASSETS: Fetcher;
   MASTER_SECRET: string; // token encryption + cookie HMAC (wrangler secret)
   IP_PEPPER: string; // per-site salt for IP hashing (wrangler secret)
-  AUTH_BOT_TOKEN: string; // deployment auth bot — magic-link DMs only
-  WORKER_HOST?: string; // e.g. https://chat.standby.im (set in deploy)
+  AUTH_BOT_TOKEN: string; // deployment shared/auth bot — magic links + shared sites
+  SHARED_WEBHOOK_SECRET: string; // X-Telegram-Bot-Api-Secret-Token for /api/telegram-shared-webhook
+  WORKER_HOST?: string; // e.g. https://try.standby.im (set in deploy)
 }
 
 export type ApiCode =
@@ -64,6 +65,7 @@ export interface SiteRow {
   start_token: string | null;
   start_token_expires_at: string | null;
   is_active: number;
+  is_shared: number; // 1 = served by the deployment bot (no per-site token)
   created_at: string;
 }
 

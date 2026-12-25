@@ -60,7 +60,9 @@ npx wrangler deploy
 
 - `vars.WORKER_HOST` in `wrangler.jsonc` must match the public origin (webhook URLs and embed snippets are built from it). For this deployment: `https://try.standby.im`.
 - Custom domain: Workers → your worker → Settings → Domains & Routes → add `try.standby.im` (zone `standby.im` must be on the same Cloudflare account).
-- Two bot topology: the **auth bot** (`AUTH_BOT_TOKEN`) only DMs dashboard sign-in links; each site's **bot token** (sealed at rest with AES-GCM under `MASTER_SECRET`) carries customer chats.
+- Two bot modes:
+  - **Shared bot (default)**: the deployment bot (`AUTH_BOT_TOKEN` = @standbyimbot) carries every shared site's chats. One webhook (`/api/telegram-shared-webhook`, secret `SHARED_WEBHOOK_SECRET`), tenant-scoped by chat id. Owners press Start — no token, no webhook per site.
+  - **Bring your own bot (optional)**: paste a BotFather token; it's sealed at rest (AES-GCM under `MASTER_SECRET`) and gets its own per-site webhook with a per-site secret.
 
 ## Operations
 
@@ -71,8 +73,9 @@ npx wrangler deploy
 
 ## Owner quickstart (after deploy)
 
-1. Open Telegram, press **Start** on your bot (identity capture).
-2. Dashboard → sign in with your `@handle` → magic link lands in Telegram.
-3. New site → paste the BotFather token → open the deep link, press Start (claims the site).
+1. Dashboard → sign in with your `@handle` → magic link lands in Telegram (press Start on the bot once first).
+2. New site → **leave the token field empty** (our bot serves you) → Continue.
+3. Open the deep link, press Start in Telegram — the site is now claimed for your chat.
 4. Configure greeting/color/position/offline hours → copy the embed snippet onto your site.
 5. Visitor messages arrive as Telegram cards; **reply under a card** and the answer reaches that exact visitor (live via WebSocket, else on next poll).
+6. (Optional) want replies from your own branded bot? Re-add the site with a BotFather token instead.
