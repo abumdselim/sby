@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<title>লোগোর অ্যানাটমি</title>
+<link rel="stylesheet" href="global.css">
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+<style>
+  body { margin: 0; }
+  .stage {
+    position: relative; background: #000; border: 1px solid var(--line); border-radius: 14px;
+    height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden;
+  }
+  .stage img { max-height: 86%; max-width: 82%; object-fit: contain; }
+  /* measurement lines — 1px, primary-dim */
+  .mline   { position: absolute; background: var(--primary-dim); }
+  .mline-h { height: 1px; }
+  .mline-v { width: 1px; }
+  .mlabel {
+    position: absolute; font-family: var(--font-num); font-size: 10.5px; font-weight: 600;
+    color: var(--primary-bright); background: rgba(6,9,15,.85); border: 1px solid var(--primary-dim);
+    border-radius: 6px; padding: 3px 8px; white-space: nowrap;
+  }
+  .anat-row { display: flex; gap: 14px; align-items: flex-start; padding: 12px 14px; }
+  .anat-idx {
+    font-family: var(--font-num); flex-shrink: 0; font-size: 13px; font-weight: 700;
+    color: var(--primary-bright); border: 1px solid var(--primary-dim); border-radius: 8px;
+    width: 30px; height: 30px; display: flex; align-items: center; justify-content: center;
+  }
+  .anat-name { font-size: 14.5px; font-weight: 700; color: var(--accent); line-height: 1.4; }
+  .anat-desc { font-size: 12px; line-height: 1.5; color: var(--ink-dim); margin-top: 2px; }
+</style>
+</head>
+<body>
+<div class="slide" style="padding:46px 60px; display:flex; flex-direction:column;">
+  <div class="kicker num" style="margin-bottom:8px;">BRAND · ANATOMY</div>
+
+  <div style="display:flex; gap:36px; flex:1; min-height:0;">
+    <!-- LEFT 55%: dark stage with logo + callout lines -->
+    <div style="width:55%; position:relative;">
+      <div class="stage">
+        <img src="../assets/brand/logo_vertical_white.png" alt="ভার্টিকাল লোগো — মার্কের অ্যানাটমি">
+
+        <!-- silhouette guide: actual hull of the mark (dashed, primary-dim) -->
+        <svg width="100%" height="100%" style="position:absolute; inset:0;" viewBox="0 0 618 604" preserveAspectRatio="none">
+          <polygon points="205,43 378,43 515,223 411,399 241,401 102,222"
+                   fill="none" stroke="#123F7A" stroke-width="1" stroke-dasharray="5 5" opacity=".9"/>
+        </svg>
+
+        <!-- horizontal hairline across the diagonal band (band midline) -->
+        <div class="mline mline-h" style="left:88px; right:100px; top:222px;"></div>
+
+        <!-- band angle callout (~১৫° per spec) -->
+        <div class="mline" style="width:120px; height:1px; transform:rotate(15deg); left:96px; top:246px; transform-origin:left center;"></div>
+        <div class="mlabel" style="left:220px; top:268px;">~১৫°</div>
+
+        <!-- vertical height guide (mark height) -->
+        <div class="mline mline-v" style="top:43px; height:358px; left:76px;"></div>
+        <div class="mlabel" style="left:64px; top:208px;">H</div>
+
+        <!-- label: hexagon zone -->
+        <div class="mlabel" style="right:18px; top:56px;">হেক্সাগন</div>
+        <!-- label: band zone -->
+        <div class="mlabel" style="right:18px; top:236px;">তির্যক ব্যান্ড</div>
+      </div>
+    </div>
+
+    <!-- RIGHT 45%: title + 4 blocks -->
+    <div style="width:45%; display:flex; flex-direction:column; min-height:0;">
+      <h1 style="font-size:30px; font-weight:800; line-height:1.25; color:var(--ink); margin-bottom:14px;">মার্কের অ্যানাটমি</h1>
+
+      <div style="display:flex; flex-direction:column; gap:10px; flex:1;">
+        <div class="card-soft anat-row">
+          <span class="anat-idx">১</span>
+          <div>
+            <div class="anat-name">হেক্সাগন</div>
+            <div class="anat-desc">নির্দিষ্ট ও শক্ত আকৃতি: প্রতিভাবনা করা যায় না, নির্ভরযোগ্য</div>
+          </div>
+        </div>
+        <div class="card-soft anat-row">
+          <span class="anat-idx">২</span>
+          <div>
+            <div class="anat-name">তির্যক ব্যান্ড</div>
+            <div class="anat-desc">চ্যাটের গতি: বার্তা যায় এবং ফেরে</div>
+          </div>
+        </div>
+        <div class="card-soft anat-row">
+          <span class="anat-idx">৩</span>
+          <div>
+            <div class="anat-name">দ্বৈত তীর</div>
+            <div class="anat-desc">দুই পক্ষ (ভিজিটর ↔ মালিক) এক লুপে জড়ানো</div>
+          </div>
+        </div>
+        <div class="card-soft anat-row">
+          <span class="anat-idx">৪</span>
+          <div>
+            <div class="anat-name">রঙ-নিরপেক্ষ জ্যামিতি</div>
+            <div class="anat-desc">একই মার্ক সাদা/নীল/কালো সব প্রেক্ষাপটে কাজ করে</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- rules chip -->
+      <div style="display:flex; align-items:center; gap:10px; margin-top:12px; background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:11px 14px;">
+        <span class="material-icons" style="font-size:17px; color:var(--primary-bright);">straighten</span>
+        <span class="text-dim" style="font-size:12px; line-height:1.5;">clearspace = মার্কের উচ্চতার <span class="num" style="color:var(--primary-bright);">২৫%</span> চারদিকে; সর্বনিম্ন সাইজ <span class="num" style="color:var(--primary-bright);">২৪px</span> ডিজিটাল / <span class="num" style="color:var(--primary-bright);">৮mm</span> প্রিন্ট</span>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

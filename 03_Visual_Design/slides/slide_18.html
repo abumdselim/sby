@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<title>কাস্টমাইজেশন — এক ক্লিকে নিজের মতো</title>
+<link rel="stylesheet" href="global.css">
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+<style>
+  body { margin: 0; }
+  .swatch { width: 26px; height: 26px; border-radius: 999px; border: 2px solid var(--line); flex: none; }
+  .swatch.active { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(27,124,247,.35); }
+  .wire { background: var(--surface-2); border-radius: 4px; }
+</style>
+</head>
+<body>
+<div class="slide flex flex-col">
+  <!-- Header -->
+  <div>
+    <div class="kicker">DASHBOARD · CUSTOMIZER</div>
+    <h1 class="mt-2" style="font-size:var(--fs-h1); font-weight:800; line-height:1.2;">কাস্টমাইজেশন — এক ক্লিকে নিজের মতো</h1>
+  </div>
+
+  <!-- Body: left mockup 50% / right cards 50% -->
+  <div class="flex gap-6 mt-5 flex-1 min-h-0">
+    <!-- LEFT: control card + live preview -->
+    <div class="flex gap-4 flex-1 min-h-0">
+      <!-- control card -->
+      <div class="card flex flex-col justify-between" style="width:32%; padding:14px;">
+        <div>
+          <div class="text-dim" style="font-size:var(--fs-micro); font-weight:700; letter-spacing:.08em;">GREETING</div>
+          <div class="mt-1" style="background:var(--surface-2); border:1px solid var(--line); border-radius:8px; padding:7px 10px; font-size:12px; color:var(--ink); line-height:1.5;">আমাদের কাছে যা জানতে চাও, লেখো</div>
+        </div>
+        <div>
+          <div class="text-dim" style="font-size:var(--fs-micro); font-weight:700; letter-spacing:.08em;">COLOR</div>
+          <div class="flex items-start justify-between mt-2">
+            <div class="flex flex-col items-center" style="gap:4px;">
+              <div class="swatch active" style="background:#1B7CF7;"></div>
+              <span class="num" style="font-size:8px; color:var(--ink-dim);">#1B7CF7</span>
+            </div>
+            <div class="flex flex-col items-center" style="gap:4px;">
+              <div class="swatch" style="background:#0F172A;"></div>
+              <span class="num" style="font-size:8px; color:var(--ink-dim);">#0F172A</span>
+            </div>
+            <div class="flex flex-col items-center" style="gap:4px;">
+              <div class="swatch" style="background:#2E8B57;"></div>
+              <span class="num" style="font-size:8px; color:var(--ink-dim);">#2E8B57</span>
+            </div>
+            <div class="flex flex-col items-center" style="gap:4px;">
+              <div class="swatch" style="background:#C9A227;"></div>
+              <span class="num" style="font-size:8px; color:var(--ink-dim);">#C9A227</span>
+            </div>
+            <div class="flex flex-col items-center" style="gap:4px;">
+              <div class="swatch" style="background:#7C3AED;"></div>
+              <span class="num" style="font-size:8px; color:var(--ink-dim);">#7C3AED</span>
+            </div>
+          </div>
+        </div>
+        <div>
+          <div class="text-dim" style="font-size:var(--fs-micro); font-weight:700; letter-spacing:.08em;">POSITION</div>
+          <div class="flex items-center gap-2 mt-2">
+            <span class="flex items-center gap-1" style="background:var(--primary-dim); color:#FFFFFF; border-radius:8px; padding:5px 12px; font-size:12px; font-weight:600;">
+              <span class="material-icons" style="font-size:14px;">west</span>বাম
+            </span>
+            <span class="flex items-center gap-1" style="background:var(--surface-2); border:1px solid var(--line); color:var(--ink-dim); border-radius:8px; padding:5px 12px; font-size:12px; font-weight:600;">
+              <span class="material-icons" style="font-size:14px;">east</span>ডান
+            </span>
+          </div>
+        </div>
+      </div>
+      <!-- live preview -->
+      <div class="card-soft flex flex-col" style="width:68%; padding:12px;">
+        <div class="text-dim flex items-center gap-1 flex-none" style="font-size:var(--fs-micro); font-weight:700; letter-spacing:.08em;">
+          <span class="material-icons" style="font-size:13px;">visibility</span>LIVE PREVIEW · হোস্ট-পেজে উইজেট
+        </div>
+        <!-- host page wireframe -->
+        <div class="flex-1 min-h-0 mt-2" style="padding:6px 4px;">
+          <div class="wire" style="height:10px; width:38%;"></div>
+          <div class="wire mt-2" style="height:7px; width:88%;"></div>
+          <div class="wire mt-1.5" style="height:7px; width:72%;"></div>
+          <div class="wire mt-1.5" style="height:7px; width:80%;"></div>
+        </div>
+        <!-- mini-widget zone ~320x240 (illustrative preview; content repeated in GREETING control) -->
+        <div class="flex-none" aria-hidden="true" style="height:240px; background:var(--bg); border:1px solid var(--line); border-radius:10px; position:relative; padding:10px;">
+          <!-- mini panel -->
+          <div style="width:82%;">
+            <div style="background:#1B7CF7; border-radius:10px 10px 4px 4px; padding:8px 10px; display:flex; align-items:center; gap:6px;">
+              <div style="width:15px; height:15px; border-radius:999px; background:rgba(255,255,255,.25); display:inline-flex; align-items:center; justify-content:center; flex:none;">
+                <span class="material-icons" style="font-size:10px; color:#FFFFFF;">chat</span>
+              </div>
+              <span style="font-size:11px; font-weight:700; color:#FFFFFF; line-height:1.4;">আমাদের কাছে যা জানতে চাও, লেখো</span>
+            </div>
+            <div style="background:var(--surface); border:1px solid var(--line); border-top:none; border-radius:0 0 10px 10px; padding:10px 8px 8px;">
+              <div style="background:var(--surface-2); border:1px solid var(--line); border-radius:8px; padding:5px 8px; font-size:10px; color:var(--ink-dim); text-align:center;">দুপুর ১২:০৫ থেকে আমরা অনলাইন</div>
+              <div style="margin-top:12px; display:flex; align-items:center; gap:6px;">
+                <div style="flex:1; background:var(--surface-2); border:1px solid var(--line); border-radius:999px; padding:6px 10px; font-size:10px; color:var(--ink-dim);">আপনার বার্তা লিখুন…</div>
+              </div>
+            </div>
+          </div>
+          <!-- launcher button -->
+          <div style="position:absolute; right:12px; bottom:12px; width:38px; height:38px; border-radius:999px; background:#1B7CF7; display:inline-flex; align-items:center; justify-content:center; box-shadow:0 4px 16px rgba(27,124,247,.4);">
+            <span class="material-icons" style="font-size:20px; color:#FFFFFF;">chat</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: 3 decision cards -->
+    <div class="flex flex-col gap-4" style="width:50%;">
+      <div class="card flex items-center gap-3 flex-1">
+        <span class="num flex-none flex items-center justify-center" style="width:32px; height:32px; border-radius:9px; background:var(--primary-dim); color:#FFFFFF; font-size:15px; font-weight:700;">1</span>
+        <div style="font-size:var(--fs-h3); font-weight:700; line-height:1.45;">৫টি প্রিসেট রঙ — ফ্রি-ফর্ম পিকার নয়: কনট্রাস্ট-নিরাপদ শেড থেকে বেছে নেওয়া (a11y নিশ্চিত)</div>
+      </div>
+      <div class="card flex items-center gap-3 flex-1">
+        <span class="num flex-none flex items-center justify-center" style="width:32px; height:32px; border-radius:9px; background:var(--primary-dim); color:#FFFFFF; font-size:15px; font-weight:700;">2</span>
+        <div style="font-size:var(--fs-h3); font-weight:700; line-height:1.45;">লাইভ-প্রিভিউ সবসময়: সেটিংসের পাশেই মিনি-উইজেট — সংরক্ষণের আগেই দেখা যায়</div>
+      </div>
+      <div class="card flex items-center gap-3 flex-1">
+        <span class="num flex-none flex items-center justify-center" style="width:32px; height:32px; border-radius:9px; background:var(--primary-dim); color:#FFFFFF; font-size:15px; font-weight:700;">3</span>
+        <div style="font-size:var(--fs-h3); font-weight:700; line-height:1.45;">কাস্টম CSS সচেতনভাবে নেই: হোস্ট-পেজে যা ব্রেক হয় তা আমরা ঠিক করতে পারি না — প্রিসেট দিয়ে মান নিশ্চিত</div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

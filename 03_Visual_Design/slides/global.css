@@ -1,0 +1,87 @@
+/* Standby — Visual Design Deck v2 (brand-true) · global.css
+   Palette: near-black canvas / brand blue #1B7CF7 / ivory #F5F2E8 (from uploaded logo system)
+   Typography: Noto Sans Bengali (headings + body), JetBrains Mono (numeric/code) */
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap');
+
+:root {
+  --bg: #06090F;            /* near-black canvas (logo system) */
+  --bg-soft: #0B121C;       /* raised page section */
+  --surface: #0D1420;      /* card surface */
+  --surface-2: #131C2B;    /* inner surface */
+  --line: #1E2A3D;         /* hairline borders */
+  --primary: #1B7CF7;      /* brand blue (logo) */
+  --primary-bright: #5CA0FF; /* hover/highlight on dark */
+  --primary-dim: #123F7A;  /* dim fill */
+  --accent: #F5F2E8;      /* ivory (logo mark color) */
+  --ink: #E8EDF4;          /* main text on dark */
+  --ink-dim: #98A2B5;      /* secondary text */
+  --ink-faint: #6B7689;    /* captions/footnotes */
+  --ok: #2E8B57;           /* success */
+  --ok-bright: #34A46F;
+  --warn: #C9A227;         /* warning */
+  --err: #B23C3C;          /* error */
+  --telegram: #229ED9;     /* Telegram blue */
+
+  --font-heading: 'Noto Sans Bengali', 'Space Grotesk', sans-serif;
+  --font-body: 'Noto Sans Bengali', 'Inter', sans-serif;
+  --font-num: 'JetBrains Mono', 'Consolas', monospace;
+
+  --fs-display: 56px;
+  --fs-h1: 40px;
+  --fs-h2: 26px;
+  --fs-h3: 19px;
+  --fs-body: 15px;
+  --fs-small: 12.5px;
+  --fs-micro: 10.5px;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+.slide {
+  width: 1280px; height: 720px; overflow: hidden; position: relative;
+  background: var(--bg); color: var(--ink);
+  font-family: var(--font-body); font-size: var(--fs-body); line-height: 1.55;
+  padding: 52px 60px;
+}
+
+/* surfaces */
+.card {
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 14px; padding: 18px;
+}
+.card-soft { background: var(--bg-soft); border: 1px solid var(--line); border-radius: 14px; }
+.card-brand {
+  background: linear-gradient(135deg, #12448C 0%, #1B7CF7 100%);
+  border-radius: 14px; color: #FFFFFF;
+}
+
+/* accent utilities */
+.text-primary { color: var(--primary-bright); }
+.text-accent { color: var(--accent); }
+.text-dim { color: var(--ink-dim); }
+.text-faint { color: var(--ink-faint); }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: var(--fs-micro); font-weight: 600; letter-spacing: 0.08em;
+  color: var(--primary-bright);
+  border: 1px solid var(--primary-dim); border-radius: 999px; padding: 4px 12px;
+}
+.rule { height: 3px; width: 64px; background: var(--primary); border-radius: 2px; }
+
+/* kicker/eyebrow row above titles */
+.kicker {
+  font-size: var(--fs-micro); font-weight: 700; letter-spacing: 0.2em;
+  text-transform: uppercase; color: var(--primary-bright);
+}
+
+/* numeric emphasis */
+.num { font-family: var(--font-num); }
+
+/* logo sizing */
+.logo-tile { border-radius: 18px; overflow: hidden; }
+.logo-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.brandmark { border-radius: 12px; }
+
+/* light mockup zones (product UI on light surface) */
+.mock-light { background: #F7F9FB; border-radius: 14px; color: #111827; }
+.mock-chrome { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 10px; }

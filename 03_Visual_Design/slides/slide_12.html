@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<title>বার্তার অবস্থা ও টাইমিং</title>
+<link rel="stylesheet" href="global.css">
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+<style>
+body{margin:0;background:var(--bg);}
+.step-n{width:34px;height:34px;border-radius:50%;background:var(--primary);color:#fff;font-family:var(--font-num);font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:center;}
+.tl-line{height:1px;background:var(--line);flex:1;margin-top:17px;}
+.bubble{display:inline-flex;max-width:78%;background:var(--primary);border-radius:14px;border-top-right-radius:4px;padding:9px 12px;color:#fff;font-size:12px;line-height:1.45;text-align:left;}
+</style>
+</head>
+<body>
+<div class="slide" style="display:flex;flex-direction:column;padding:46px 60px 40px;">
+  <div style="display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:20px;">
+    <div>
+      <div class="kicker">WIDGET · MESSAGE STATES</div>
+      <h1 style="font-family:var(--font-heading);font-size:var(--fs-h2);font-weight:800;margin-top:6px;">একটি বার্তার ৪টি দৃশ্যমান অবস্থা</h1>
+    </div>
+    <div class="rule" style="margin-bottom:8px;"></div>
+  </div>
+
+  <!-- টাইমলাইন -->
+  <div style="display:flex;align-items:flex-start;gap:0;margin-bottom:22px;">
+    <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:10px;">
+      <div style="display:flex;width:100%;align-items:flex-start;">
+        <div class="step-n">1</div><div class="tl-line"></div>
+      </div>
+      <div style="font-size:14px;font-weight:700;color:var(--ink);">লোকাল-ইকো</div>
+      <div style="background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:210px;">
+        <div class="bubble" style="opacity:.6;">ডেলিভারি চার্জ কত?</div>
+      </div>
+    </div>
+    <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:10px;">
+      <div style="display:flex;width:100%;align-items:flex-start;"><div class="tl-line"></div><div class="step-n">2</div><div class="tl-line"></div></div>
+      <div style="font-size:14px;font-weight:700;color:var(--ink);">পাঠানো</div>
+      <div style="background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:210px;">
+        <div class="bubble">ডেলিভারি চার্জ কত?<span style="font-size:11px;margin-left:5px;color:rgba(255,255,255,.65);">✓</span></div>
+      </div>
+    </div>
+    <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:10px;">
+      <div style="display:flex;width:100%;align-items:flex-start;"><div class="tl-line"></div><div class="step-n">3</div><div class="tl-line"></div></div>
+      <div style="font-size:14px;font-weight:700;color:var(--ink);">ডেলিভার্ড</div>
+      <div style="background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:210px;">
+        <div class="bubble">ডেলিভারি চার্জ কত?<span style="font-size:11px;margin-left:5px;color:rgba(255,255,255,.65);">✓✓</span></div>
+      </div>
+    </div>
+    <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:10px;">
+      <div style="display:flex;width:100%;align-items:flex-start;"><div class="tl-line"></div><div class="step-n" style="background:var(--primary-bright);">4</div></div>
+      <div style="font-size:14px;font-weight:700;color:var(--ink);">পড়া হয়েছে</div>
+      <div style="background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:210px;">
+        <div class="bubble">ডেলিভারি চার্জ কত?<span style="font-size:11px;margin-left:5px;color:#F5F2E8;">✓✓</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ২×২ ব্যাখ্যা -->
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;flex:1;min-height:0;">
+    <div class="card" style="padding:16px 18px;">
+      <div style="font-size:14px;font-weight:700;color:var(--primary-bright);margin-bottom:6px;">১ · লোকাল-ইকো</div>
+      <div style="font-size:12.5px;color:var(--ink-dim);line-height:1.6;">DOM-এ তাৎক্ষণিক, ব্যাকগ্রাউন্ড POST; ব্যর্থ হলে <span class="num">500ms</span> পর লাল রিট্রাই চিহ্ন</div>
+    </div>
+    <div class="card" style="padding:16px 18px;">
+      <div style="font-size:14px;font-weight:700;color:var(--primary-bright);margin-bottom:6px;">২ · পাঠানো</div>
+      <div style="font-size:12.5px;color:var(--ink-dim);line-height:1.6;">সার্ভার <span class="num">200</span> দিলে একক চেক; <span class="num">&lt;৩০০ms</span> অনুভূত</div>
+    </div>
+    <div class="card" style="padding:16px 18px;">
+      <div style="font-size:14px;font-weight:700;color:var(--primary-bright);margin-bottom:6px;">৩ · ডেলিভার্ড</div>
+      <div style="font-size:12.5px;color:var(--ink-dim);line-height:1.6;">মালিকের টেলিগ্রামে নোটিফিকেশন পৌঁছেছে</div>
+    </div>
+    <div class="card" style="padding:16px 18px;">
+      <div style="font-size:14px;font-weight:700;color:var(--primary-bright);margin-bottom:6px;">৪ · পড়া</div>
+      <div style="font-size:12.5px;color:var(--ink-dim);line-height:1.6;">মালিক রিপ্লাই শুরু করলে ব্লু ✓✓ — মনোযোগের প্রতিশ্রুতি</div>
+    </div>
+  </div>
+
+  <div style="margin-top:16px;display:flex;align-items:center;gap:10px;">
+    <span class="material-icons" style="color:var(--primary-bright);font-size:18px;">low_priority</span>
+    <div style="font-size:13px;color:var(--ink-dim);">চার অবস্থাই ভিজিটর-বাবলের নিচে-ডানে <span class="num">১০px</span> ইনলাইন — আলাদা সিস্টেম-বার্তা নয়, ইন্টারফেস শান্ত থাকে।</div>
+  </div>
+</div>
+</body>
+</html>

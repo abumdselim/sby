@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<title>কনট্রাস্টের গণিত</title>
+<link rel="stylesheet" href="global.css">
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+<style>
+  body { margin: 0; }
+  .stat-card { flex: 1; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px 20px; }
+  .stat-ratio { font-family: var(--font-num); font-size: 34px; font-weight: 700; line-height: 1.1; color: var(--accent); }
+  .stat-label { font-size: 12px; line-height: 1.45; color: var(--ink-dim); margin-top: 6px; }
+  table.contrast { width: 100%; border-collapse: collapse; }
+  table.contrast th {
+    text-align: left; font-size: 10.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
+    color: var(--primary-bright); padding: 8px 14px; border-bottom: 1px solid var(--line);
+  }
+  table.contrast td { font-size: 12.5px; color: var(--ink); padding: 9px 14px; border-bottom: 1px solid var(--line); }
+  table.contrast tr:last-child td { border-bottom: none; }
+  .pair-dot { display: inline-block; width: 13px; height: 13px; border-radius: 4px; border: 1px solid var(--line); vertical-align: -2px; margin-right: 8px; }
+  .verdict { font-family: var(--font-num); font-size: 11px; font-weight: 700; white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="slide" style="padding:42px 60px; display:flex; flex-direction:column;">
+  <div class="kicker num" style="margin-bottom:8px;">BRAND · A11Y NUMBERS</div>
+  <h1 style="font-size:30px; font-weight:800; line-height:1.25; color:var(--ink); margin-bottom:16px;">কনট্রাস্টের গণিত — প্রতিটি জোড়া হিসাব করা</h1>
+
+  <!-- 3 big stats -->
+  <div style="display:flex; gap:14px; margin-bottom:16px;">
+    <div class="stat-card">
+      <div class="stat-ratio" style="color:var(--accent);">17.79<span style="font-size:20px;">:1</span></div>
+      <div class="stat-label">আইভরি অন ক্যানভাস (লক্ষ্য <span class="num">4.5:1</span>-এর প্রায় ৪ গুণ)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-ratio" style="color:var(--primary-bright);">5.00<span style="font-size:20px;">:1</span></div>
+      <div class="stat-label">ব্র্যান্ড ব্লু অন ক্যানভাস</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-ratio" style="color:var(--ink);">15.69<span style="font-size:20px;">:1</span></div>
+      <div class="stat-label">ইঙ্ক অন সারফেস কার্ড</div>
+    </div>
+  </div>
+
+  <!-- contrast table -->
+  <div class="card-soft" style="padding:6px 8px; margin-bottom:14px;">
+    <table class="contrast">
+      <thead>
+        <tr>
+          <th style="width:29%;">প্রেক্ষাপট</th>
+          <th style="width:29%;">ফোরগ্রাউন্ড</th>
+          <th style="width:14%;">রেশিও</th>
+          <th>রায়</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><span class="pair-dot" style="background:#06090F;"></span>Near-Black <span class="num" style="color:var(--ink-faint);">#06090F</span></td>
+          <td><span class="pair-dot" style="background:#F5F2E8;"></span>Ivory <span class="num" style="color:var(--ink-faint);">#F5F2E8</span></td>
+          <td class="num" style="font-weight:700; color:var(--accent);">17.79</td>
+          <td><span class="verdict" style="color:var(--ok-bright);">AAA✓</span></td>
+        </tr>
+        <tr>
+          <td><span class="pair-dot" style="background:#0D1420;"></span>Surface <span class="num" style="color:var(--ink-faint);">#0D1420</span></td>
+          <td><span class="pair-dot" style="background:#E8EDF4;"></span>Ink <span class="num" style="color:var(--ink-faint);">#E8EDF4</span></td>
+          <td class="num" style="font-weight:700; color:var(--ink);">15.69</td>
+          <td><span class="verdict" style="color:var(--ok-bright);">AAA✓</span></td>
+        </tr>
+        <tr>
+          <td><span class="pair-dot" style="background:#1B7CF7;"></span>Brand Blue <span class="num" style="color:var(--ink-faint);">#1B7CF7</span></td>
+          <td><span class="pair-dot" style="background:#FFFFFF;"></span>White</td>
+          <td class="num" style="font-weight:700; color:var(--warn);">3.98</td>
+          <td><span class="verdict" style="color:var(--warn);">AA-Large</span> <span style="font-size:11px; color:var(--ink-dim);">(শুধু বড় টেক্সট <span class="num">≥19px</span> bold)</span></td>
+        </tr>
+        <tr>
+          <td><span class="pair-dot" style="background:#0050E0;"></span>Deep Blue <span class="num" style="color:var(--ink-faint);">#0050E0</span></td>
+          <td><span class="pair-dot" style="background:#FFFFFF;"></span>White</td>
+          <td class="num" style="font-weight:700; color:var(--ok-bright);">6.51</td>
+          <td><span class="verdict" style="color:var(--ok-bright);">AA✓</span> <span style="font-size:11px; color:var(--ink-dim);">(ছোট টেক্সটে বাটন-ব্লু হলে এই গভীর শেড)</span></td>
+        </tr>
+        <tr>
+          <td><span class="pair-dot" style="background:#06090F;"></span>Near-Black</td>
+          <td><span class="pair-dot" style="background:#98A2B5;"></span>Grey <span class="num" style="color:var(--ink-faint);">#98A2B5</span></td>
+          <td class="num" style="font-weight:700; color:var(--ink);">7.75</td>
+          <td><span class="verdict" style="color:var(--ok-bright);">AA✓</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- call-out box -->
+  <div style="display:flex; align-items:center; gap:14px; background:var(--surface); border:1px solid var(--primary-dim); border-left:3px solid var(--primary); border-radius:12px; padding:13px 16px;">
+    <span class="material-icons" style="font-size:20px; color:var(--primary-bright);">calculate</span>
+    <span class="text-dim" style="font-size:12.5px; line-height:1.55;">নিয়ম: ব্র্যান্ড ব্লু <span class="num" style="color:var(--primary-bright);">#1B7CF7</span>-এর ওপর কখনো <span class="num">১৪px</span>-এর ছোট সাদা টেক্সট নয়। ছোট টেক্সটে বাটন-ব্লু হলে <span class="num" style="color:var(--primary-bright);">#0050E0</span>, অথবা টেক্সট বড় করো। এই সংখ্যাগুলো WCAG 2.1 relative-luminance সূত্রে কোডে হিসাব করা — অনুমান নয়।</span>
+  </div>
+</div>
+</body>
+</html>

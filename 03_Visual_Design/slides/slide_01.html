@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<title>কভার — Standby ভিজ্যুয়াল ডিজাইন স্পেসিফিকেশন v2.0</title>
+<link rel="stylesheet" href="global.css">
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+<style>
+  body { margin: 0; }
+  .cover-grid {
+    background-image:
+      linear-gradient(var(--line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--line) 1px, transparent 1px);
+    background-size: 64px 64px;
+  }
+  .glow {
+    position: absolute; width: 420px; height: 420px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(27,124,247,.28) 0%, rgba(27,124,247,0) 70%);
+  }
+  .meta-chip {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 11.5px; font-weight: 600; letter-spacing: .04em;
+    color: var(--ink-dim);
+    border: 1px solid var(--line); border-radius: 999px;
+    padding: 7px 14px; background: var(--bg-soft);
+  }
+  .meta-chip .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--primary); }
+</style>
+</head>
+<body>
+<div class="slide cover-grid">
+  <div class="glow" style="left:-160px; bottom:-180px;"></div>
+
+  <div style="position:relative; display:flex; height:100%; gap:48px;">
+    <!-- LEFT 60% -->
+    <div style="width:60%; display:flex; flex-direction:column; justify-content:center;">
+      <div class="kicker num" style="text-transform:none; margin-bottom:22px;">STANDBY.IM · ডিজাইন সিস্টেম · v2.0</div>
+
+      <h1 style="font-family:var(--font-heading); font-size:var(--fs-display); font-weight:800; line-height:1.15; color:var(--ink); margin-bottom:18px;">
+        সবকিছু দেখতে কেমন — <span style="color:var(--accent);">পিক্সেল থেকে প্রিন্সিপাল পর্যন্ত</span>
+      </h1>
+
+      <div class="rule" style="margin-bottom:20px;"></div>
+
+      <p class="text-dim" style="font-size:17px; line-height:1.6; max-width:620px; margin-bottom:36px;">
+        Standby চ্যাট উইজেটের সম্পূর্ণ ভিজ্যুয়াল ডিজাইন স্পেসিফিকেশন — ব্র্যান্ড, ইন্টারফেস, মোশন, অ্যাক্সেসিবিলিটি।
+      </p>
+
+      <div style="display:flex; gap:12px; flex-wrap:wrap;">
+        <span class="meta-chip"><span class="dot"></span>ডকুমেন্ট ৩ / ৫</span>
+        <span class="meta-chip"><span class="dot"></span>ডিসেম্বর ২০২৬</span>
+        <span class="meta-chip"><span class="dot"></span>ব্র্যান্ড: mishu.dev</span>
+      </div>
+    </div>
+
+    <!-- RIGHT 40% brand panel -->
+    <div style="width:40%; display:flex; align-items:center; justify-content:center;">
+      <div class="card-brand" style="position:relative; width:100%; height:560px; padding:44px; display:flex; flex-direction:column; align-items:center; justify-content:center; overflow:hidden;">
+        <!-- soft inner rings -->
+        <div style="position:absolute; width:520px; height:520px; border:1px solid rgba(255,255,255,.16); border-radius:50%;"></div>
+        <div style="position:absolute; width:380px; height:380px; border:1px solid rgba(255,255,255,.22); border-radius:50%;"></div>
+
+        <div class="logo-tile" style="position:relative; width:320px; height:320px; border-radius:18px; box-shadow:0 8px 40px rgba(27,124,247,.35); background:#FFFFFF;">
+          <img src="../assets/brand/logo_tile_blue.png" alt="Standby লোগো টাইল">
+        </div>
+
+        <div style="position:relative; margin-top:36px; display:flex; align-items:center; gap:12px;">
+          <span style="width:32px; height:1px; background:rgba(255,255,255,.5);"></span>
+          <span style="font-size:13.5px; font-weight:600; letter-spacing:.02em; color:#FFFFFF;">একটি মার্ক · তিন কালারওয়ে · পাঁচ লকআপ</span>
+          <span style="width:32px; height:1px; background:rgba(255,255,255,.5);"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

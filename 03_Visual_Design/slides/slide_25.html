@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<title>অ্যাসেট ম্যানিফেস্ট + সমাপ্তির সংজ্ঞা</title>
+<link rel="stylesheet" href="global.css">
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+<style>
+  body { margin: 0; }
+  .man-tbl { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .man-tbl th {
+    text-align: left; font-size: 11px; font-weight: 700; letter-spacing: .06em;
+    color: var(--ink-dim); background: var(--surface-2);
+    padding: 9px 12px; border-bottom: 1px solid var(--line);
+  }
+  .man-tbl td {
+    font-size: 12px; padding: 9px 12px;
+    border-bottom: 1px solid var(--line); color: var(--ink); line-height: 1.5;
+    vertical-align: middle;
+  }
+  .man-tbl tr:last-child td { border-bottom: none; }
+  .dod-item { display: flex; align-items: flex-start; gap: 10px; }
+  .dod-item .material-icons { font-size: 17px; color: var(--ok-bright); margin-top: 2px; flex: none; }
+</style>
+</head>
+<body>
+<div class="slide flex flex-col">
+  <!-- Body: manifest 55% / DoD 45% -->
+  <div class="flex gap-6 flex-1 min-h-0">
+    <!-- LEFT 55%: manifest table -->
+    <div class="flex flex-col" style="width:55%;">
+      <div class="kicker">DELIVERY · MANIFEST</div>
+      <h1 class="mt-2" style="font-size:var(--fs-h2); font-weight:800; line-height:1.25;">অ্যাসেট ম্যানিফেস্ট</h1>
+      <div class="card-soft mt-3 overflow-hidden" style="padding:0;">
+        <table class="man-tbl">
+          <colgroup>
+            <col style="width:34%"><col style="width:15%"><col style="width:16%"><col style="width:35%">
+          </colgroup>
+          <thead>
+            <tr>
+              <th>অ্যাসেট</th>
+              <th>ফরম্যাট</th>
+              <th>সাইজ</th>
+              <th>গন্তব্য</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="num" style="color:var(--primary-bright); font-weight:600; font-size:11px;">logo_tile_blue</td>
+              <td class="num text-dim">PNG RGB</td>
+              <td class="num" style="color:var(--accent);">5000×5000</td>
+              <td>অ্যাপ-আইকন, OG-ইমেজ</td>
+            </tr>
+            <tr>
+              <td class="num" style="color:var(--primary-bright); font-weight:600; font-size:11px;">icon_circle_blue</td>
+              <td class="num text-dim">PNG RGBA</td>
+              <td class="num" style="color:var(--accent);">2726×2726</td>
+              <td>টেলিগ্রাম অ্যাভাটার, favicon-বিকল্প</td>
+            </tr>
+            <tr>
+              <td class="num" style="color:var(--primary-bright); font-weight:600; font-size:11px;">logo_vertical_white</td>
+              <td class="num text-dim">PNG RGBA</td>
+              <td class="num" style="color:var(--accent);">2659×2996</td>
+              <td>স্প্ল্যাশ, কভার</td>
+            </tr>
+            <tr>
+              <td class="num" style="color:var(--primary-bright); font-weight:600; font-size:11px;">lockup_horizontal_blue</td>
+              <td class="num text-dim">PNG RGBA</td>
+              <td class="num" style="color:var(--accent);">2022×562</td>
+              <td>ডার্ক-UI হেডার</td>
+            </tr>
+            <tr>
+              <td class="num" style="color:var(--primary-bright); font-weight:600; font-size:11px;">lockup_horizontal_white</td>
+              <td class="num text-dim">PNG RGBA</td>
+              <td class="num" style="color:var(--accent);">2022×562</td>
+              <td>এক-রঙা প্রিন্ট</td>
+            </tr>
+            <tr>
+              <td class="num" style="color:var(--primary-bright); font-weight:600; font-size:11px;">favicon-32</td>
+              <td class="num text-dim">ICO+PNG</td>
+              <td class="num" style="color:var(--accent);">32×32</td>
+              <td>ব্রাউজার-ট্যাব (মাস্টার থেকে উৎপন্ন)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- RIGHT 45%: DoD card -->
+    <div class="flex flex-col" style="width:45%;">
+      <div class="kicker">DELIVERY · DOD</div>
+      <h1 class="mt-2" style="font-size:var(--fs-h2); font-weight:800; line-height:1.25;">সমাপ্তির সংজ্ঞা (DoD)</h1>
+      <div class="card-soft mt-3 flex-1 flex flex-col justify-between" style="padding:16px 18px;">
+        <div class="dod-item">
+          <span class="material-icons">check_circle</span>
+          <span style="font-size:var(--fs-small); line-height:1.55;">৫টি মাস্টার লোগো ডেলিভার হয়েছে ✓</span>
+        </div>
+        <div class="dod-item">
+          <span class="material-icons">check_circle</span>
+          <span style="font-size:var(--fs-small); line-height:1.55;">সব কনট্রাস্ট-জোড়া হিসাব-প্রমাণিত <span class="num">≥4.5:1</span> ✓</span>
+        </div>
+        <div class="dod-item">
+          <span class="material-icons">check_circle</span>
+          <span style="font-size:var(--fs-small); line-height:1.55;">টোকেন তিন প্ল্যাটফর্মে রূপান্তরিত ✓</span>
+        </div>
+        <div class="dod-item">
+          <span class="material-icons">check_circle</span>
+          <span style="font-size:var(--fs-small); line-height:1.55;">উইজেট <span class="num">৩২০px</span>-এ পরীক্ষিত ✓</span>
+        </div>
+        <div class="dod-item">
+          <span class="material-icons">check_circle</span>
+          <span style="font-size:var(--fs-small); line-height:1.55;">axe-core শূন্য-গুরুতর ফাইন্ডিং ✓</span>
+        </div>
+        <div class="dod-item">
+          <span class="material-icons">check_circle</span>
+          <span style="font-size:var(--fs-small); line-height:1.55;">প্রতিটি অ্যাসেটের ব্যবহার-নোট README-তে ✓</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Brand footer -->
+  <div class="flex items-center gap-3 mt-4 pt-4" style="border-top:1px solid var(--line);">
+    <img src="../assets/brand/icon_circle_blue.png" alt="Standby.im লোগো" style="width:40px; height:40px; object-fit:contain; border-radius:999px; display:block;">
+    <div class="text-dim" style="font-size:var(--fs-small);">Standby.im — ভিজ্যুয়াল ডিজাইন স্পেসিফিকেশন v2.0 · ডিসেম্বর ২০২৬</div>
+  </div>
+</div>
+</body>
+</html>

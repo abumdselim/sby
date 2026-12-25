@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<title>সেকশন ০৪ — মোশন ও ইন্টার‌্যাকশন</title>
+<link rel="stylesheet" href="global.css">
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+<style>
+  body { margin: 0; }
+</style>
+</head>
+<body>
+<div class="slide flex flex-col">
+  <div class="flex items-start justify-between flex-1">
+    <!-- LEFT: big number + title -->
+    <div class="flex flex-col justify-center" style="width:60%;">
+      <div class="kicker">অধ্যায় ০৪ / ০৬</div>
+      <div class="num" aria-hidden="true" style="font-size:180px; font-weight:700; line-height:1; color:var(--primary-dim); letter-spacing:-.04em; margin:12px 0 4px -8px;">04</div>
+      <h1 style="font-size:var(--fs-display); font-weight:800; line-height:1.15;">মোশন ও ইন্টার‌্যাকশন</h1>
+      <div class="rule mt-5"></div>
+      <p class="text-dim mt-5" style="font-size:17px; line-height:1.7; max-width:560px;">মোশন সাজসজ্জা নয় — তথ্য। প্রতিটি অ্যানিমেশন একটি প্রশ্নের উত্তর দেয়: কী বদলাল, কোথায় গেল, কী আসছে।</p>
+    </div>
+
+    <!-- RIGHT: 3 principles -->
+    <div class="flex flex-col gap-4 justify-center" style="width:40%;">
+      <div class="card flex items-start gap-3" style="padding:16px 18px;">
+        <span class="material-icons flex-none" style="font-size:20px; color:var(--primary-bright); margin-top:2px;">speed</span>
+        <div>
+          <div style="font-size:15px; font-weight:700; line-height:1.5;">সীমা: ১২০–২৪০ms — চোখ খেয়াল করে তবে অপেক্ষা করায় না</div>
+        </div>
+      </div>
+      <div class="card flex items-start gap-3" style="padding:16px 18px;">
+        <span class="material-icons flex-none" style="font-size:20px; color:var(--primary-bright); margin-top:2px;">swap_vert</span>
+        <div>
+          <div style="font-size:15px; font-weight:700; line-height:1.5;">প্রবেশ: opacity+translateY — অবস্থান-পরিবর্তন বোঝায়; প্রস্থান: শুধু opacity — চলে যাওয়া দ্রুত</div>
+        </div>
+      </div>
+      <div class="card flex items-start gap-3" style="padding:16px 18px;">
+        <span class="material-icons flex-none" style="font-size:20px; color:var(--primary-bright); margin-top:2px;">accessibility_new</span>
+        <div>
+          <div style="font-size:15px; font-weight:700;">prefers-reduced-motion: সব মোশন বন্ধ — সমান তথ্য, শূন্য নড়াচড়া</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

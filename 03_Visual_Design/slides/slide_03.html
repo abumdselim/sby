@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<title>সেকশন ০১ — ব্র্যান্ড আইডেন্টিটি</title>
+<link rel="stylesheet" href="global.css">
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+<style>
+  body { margin: 0; }
+  .big-num {
+    font-family: var(--font-num); font-weight: 700; font-size: 180px; line-height: .95;
+    color: var(--primary-dim); letter-spacing: -0.04em;
+  }
+  .principle-row { display:flex; align-items:flex-start; gap:14px; padding:16px 18px; }
+  .p-idx {
+    font-family: var(--font-num); font-size: 12px; font-weight: 700; color: var(--primary-bright);
+    border: 1px solid var(--primary-dim); border-radius: 8px; padding: 4px 9px; flex-shrink:0;
+  }
+</style>
+</head>
+<body>
+<div class="slide">
+  <!-- faint watermark chapter number -->
+  <div style="position:absolute; right:64px; bottom:30px; font-family:var(--font-num); font-size:150px; font-weight:700; line-height:1; color:rgba(18,63,122,.30); user-select:none;">০১</div>
+
+  <div style="position:relative; display:flex; height:100%; gap:56px; align-items:center;">
+    <!-- LEFT: big number + title -->
+    <div style="flex:1.6; min-width:0;">
+      <div class="big-num">01</div>
+      <div class="kicker num" style="margin-top:6px; margin-bottom:14px;">অধ্যায় ০১ / ০৬</div>
+      <h1 style="font-size:54px; font-weight:800; line-height:1.15; color:var(--ink); margin-bottom:18px;">ব্র্যান্ড আইডেন্টিটি</h1>
+      <div class="rule" style="margin-bottom:22px;"></div>
+      <p style="font-size:18px; line-height:1.6; color:var(--ink-dim); max-width:560px;">
+        একটি মার্ক, তিনটি কালারওয়ে, পাঁচটি লকআপ — যে সিস্টেম সব পৃষ্ঠায় এক গল্প বলে।
+      </p>
+    </div>
+
+    <!-- RIGHT: 3 principles -->
+    <div style="flex:1; display:flex; flex-direction:column; gap:14px;">
+      <div class="text-faint num" style="font-size:11px; font-weight:600; letter-spacing:.14em; text-transform:uppercase; margin-bottom:2px;">লোগো দর্শন</div>
+
+      <div class="card principle-row">
+        <span class="p-idx">১</span>
+        <div>
+          <div style="font-size:15.5px; font-weight:700; color:var(--accent); margin-bottom:3px;">নাম = অবস্থা</div>
+          <div class="text-dim" style="font-size:13px; line-height:1.5;">যখন দরকার, তখনই সাড়া</div>
+        </div>
+      </div>
+
+      <div class="card principle-row">
+        <span class="p-idx">২</span>
+        <div>
+          <div style="font-size:15.5px; font-weight:700; color:var(--accent); margin-bottom:3px;">হেক্সাগন = স্থিতি, তির্যক ব্যান্ড = ট্রানজিশন</div>
+          <div class="text-dim" style="font-size:13px; line-height:1.5;">স্থির রূপের ভেতরে চলাচলের ইঙ্গিত</div>
+        </div>
+      </div>
+
+      <div class="card principle-row">
+        <span class="p-idx">৩</span>
+        <div>
+          <div style="font-size:15.5px; font-weight:700; color:var(--accent); margin-bottom:3px;">কম রঙ, বেশি কনট্রাস্ট</div>
+          <div class="text-dim" style="font-size:13px; line-height:1.5;">নির্ভরযোগ্যতার অনুভূতি</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

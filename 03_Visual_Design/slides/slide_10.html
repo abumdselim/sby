@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<title>উইজেট লঞ্চার ও স্টেট</title>
+<link rel="stylesheet" href="global.css">
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+<style>
+body{margin:0;background:var(--bg);}
+.launcher{border-radius:50%;width:56px;height:56px;background:var(--primary);display:flex;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(27,124,247,.35);color:#fff;}
+.mini{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;position:relative;flex:none;}
+.state-label{font-size:11px;color:var(--ink-dim);text-align:center;margin-top:8px;line-height:1.3;}
+td,th{padding:8px 12px;border-bottom:1px solid var(--line);font-size:13px;line-height:1.5;vertical-align:top;text-align:left;}
+th{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--primary-bright);font-weight:700;border-bottom:1px solid var(--primary-dim);}
+</style>
+</head>
+<body>
+<div class="slide" style="display:flex;flex-direction:column;">
+  <div style="display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:22px;">
+    <div>
+      <div class="kicker">WIDGET · LAUNCHER</div>
+      <h1 style="font-family:var(--font-heading);font-size:var(--fs-h2);font-weight:800;margin-top:6px;">লঞ্চার — একটি বাটনের পাঁচটি অবস্থা</h1>
+    </div>
+    <div class="rule" style="margin-bottom:8px;"></div>
+  </div>
+
+  <div style="display:flex;gap:36px;flex:1;min-height:0;">
+
+    <!-- বাম ৪০%: লঞ্চার মকআপ -->
+    <div class="card-soft" style="flex:0 0 400px;padding:22px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;">
+      <div>
+        <div class="launcher" style="margin:0 auto;">
+          <span class="material-icons" style="font-size:26px;">chat</span>
+        </div>
+        <div style="text-align:center;margin-top:10px;font-size:11px;color:var(--ink-dim);">মাস্টার · <span class="num">56px</span> বৃত্ত · <span class="num">44px</span> ট্যাপ-টার্গেট</div>
+      </div>
+      <div style="width:100%;height:1px;background:var(--line);"></div>
+      <div style="display:flex;flex-direction:column;gap:14px;width:100%;align-items:center;">
+        <div style="display:flex;gap:18px;">
+          <div style="display:flex;flex-direction:column;align-items:center;">
+            <div class="mini" style="background:var(--primary);box-shadow:0 4px 14px rgba(27,124,247,.35);"><span class="material-icons" style="font-size:19px;">chat</span></div>
+            <div class="state-label">ডিফল্ট</div>
+          </div>
+          <div style="display:flex;flex-direction:column;align-items:center;">
+            <div class="mini" style="background:var(--primary-bright);cursor:pointer;"><span class="material-icons" style="font-size:19px;">chat</span></div>
+            <div class="state-label">হোভার <span class="num">1.05×</span></div>
+          </div>
+          <div style="display:flex;flex-direction:column;align-items:center;">
+            <div class="mini" style="background:var(--primary-dim);transform:scale(.95);"><span class="material-icons" style="font-size:19px;">chat</span></div>
+            <div class="state-label">প্রেসড <span class="num">.95×</span></div>
+          </div>
+        </div>
+        <div style="display:flex;gap:18px;">
+          <div style="display:flex;flex-direction:column;align-items:center;">
+            <div class="mini" style="background:var(--primary);">
+              <span class="material-icons" style="font-size:19px;">chat</span>
+              <div class="num" style="position:absolute;top:-4px;right:-4px;min-width:17px;height:17px;border-radius:9px;background:var(--err);color:#fff;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 3px;border:2px solid var(--bg);">3</div>
+            </div>
+            <div class="state-label">আনরিড-ব্যাজ <span class="num">৮px</span></div>
+          </div>
+          <div style="display:flex;flex-direction:column;align-items:center;">
+            <div class="mini" style="background:#3A4456;opacity:.65;cursor:not-allowed;"><span class="material-icons" style="font-size:19px;">chat</span></div>
+            <div class="state-label">নিষ্ক্রিয়</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ডান ৬০%: স্টেট-টেবিল -->
+    <div style="flex:1;min-width:0;display:flex;flex-direction:column;">
+      <div class="card" style="padding:6px 4px;flex:1;">
+        <table style="width:100%;border-collapse:collapse;">
+          <thead>
+            <tr><th style="width:17%;">স্টেট</th><th style="width:23%;">ট্রিগার</th><th style="width:38%;">ভিজ্যুয়াল পরিবর্তন</th><th style="width:22%;">টাইমিং</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td style="color:var(--ink);font-weight:700;">ডিফল্ট</td>
+              <td style="color:var(--ink-dim);">পেজ লোড</td>
+              <td style="color:var(--ink);">নীল, <span class="num">44px</span> ট্যাপ-টার্গেট, এজ-ক্যাশড</td>
+              <td class="num" style="color:var(--primary-bright);">স্থির</td>
+            </tr>
+            <tr>
+              <td style="color:var(--ink);font-weight:700;">হোভার</td>
+              <td style="color:var(--ink-dim);">পয়েন্টার প্রবেশ</td>
+              <td style="color:var(--ink);"><span class="num">1.05</span> স্কেল, রঙ primary-bright, cursor pointer</td>
+              <td class="num" style="color:var(--primary-bright);">120ms ease-out</td>
+            </tr>
+            <tr>
+              <td style="color:var(--ink);font-weight:700;">প্রেসড</td>
+              <td style="color:var(--ink-dim);">pointerdown</td>
+              <td style="color:var(--ink);"><span class="num">.95</span> স্কেল, গভীরতা</td>
+              <td class="num" style="color:var(--primary-bright);">80ms</td>
+            </tr>
+            <tr>
+              <td style="color:var(--ink);font-weight:700;">আনরিড</td>
+              <td style="color:var(--ink-dim);">নতুন রিপ্লাই</td>
+              <td style="color:var(--ink);"><span class="num">৮px</span> ব্যাজ + সংখ্যা, subtle pulse</td>
+              <td class="num" style="color:var(--primary-bright);">প্রবেশ 200ms</td>
+            </tr>
+            <tr>
+              <td style="color:var(--ink);font-weight:700;">নিষ্ক্রিয়</td>
+              <td style="color:var(--ink-dim);">সাইট <span class="num">is_active=0</span></td>
+              <td style="color:var(--ink);">ধূসর, ক্লিকে কিছু না</td>
+              <td class="num" style="color:var(--primary-bright);">স্থির</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div style="margin-top:14px;display:flex;align-items:center;gap:10px;">
+        <span class="material-icons" style="color:var(--warn);font-size:18px;">rule</span>
+        <div style="font-size:13px;color:var(--ink-dim);line-height:1.5;">বাটন প্রথম লোডের <span class="num">১</span> সেকেন্ড পরেই ইন্টার‌্যাক্টিভ; লোডিং স্কেলেটন <span class="num">৩০০ms</span>-এর বেশি নয়।</div>
+      </div>
+    </div>
+
+  </div>
+</div>
+</body>
+</html>

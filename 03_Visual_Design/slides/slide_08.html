@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<title>টাইপোগ্রাফি</title>
+<link rel="stylesheet" href="global.css">
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+<style>
+  body { margin: 0; }
+  .scale-row { display: flex; align-items: baseline; gap: 18px; border-bottom: 1px solid var(--line); padding: 10px 0; }
+  .scale-row:last-child { border-bottom: none; }
+  .scale-label { font-family: var(--font-num); font-size: 11px; font-weight: 700; color: var(--primary-bright); white-space: nowrap; width: 92px; flex-shrink: 0; }
+  .scale-note { font-size: 11.5px; color: var(--ink-faint); white-space: nowrap; }
+  .mono-demo {
+    font-family: var(--font-num); font-size: 15px; font-weight: 600; color: var(--accent);
+    background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px;
+    line-height: 1.7; letter-spacing: .01em;
+  }
+  .rule-chip { display: flex; align-items: center; gap: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+</style>
+</head>
+<body>
+<div class="slide" style="padding:44px 60px; display:flex; flex-direction:column;">
+  <div style="display:flex; align-items:flex-end; justify-content:space-between; margin-bottom:14px;">
+    <div>
+      <div class="kicker num" style="margin-bottom:8px;">BRAND · TYPE</div>
+      <h1 style="font-size:31px; font-weight:800; line-height:1.25; color:var(--ink);">টাইপোগ্রাফি — দুই কণ্ঠস্বর</h1>
+    </div>
+    <div class="rule" style="margin-bottom:8px;"></div>
+  </div>
+
+  <div style="display:flex; gap:30px; flex:1; min-height:0;">
+    <!-- LEFT: Noto Sans Bengali scale ladder -->
+    <div style="width:58%; background:var(--bg-soft); border:1px solid var(--line); border-radius:14px; padding:16px 22px; overflow:hidden;">
+      <div class="text-faint num" style="font-size:10px; font-weight:600; letter-spacing:.14em; text-transform:uppercase; margin-bottom:4px;">Noto Sans Bengali — স্কেল-ল্যাডার</div>
+
+      <div class="scale-row">
+        <span class="scale-label">56/1.15</span>
+        <span style="font-size:37px; font-weight:700; line-height:1.15; color:var(--accent);">সবকিছু দেখতে কেমন</span>
+        <span class="scale-note">— ডিসপ্লে</span>
+      </div>
+      <div class="scale-row">
+        <span class="scale-label">40/1.2</span>
+        <span style="font-size:26px; font-weight:700; line-height:1.2; color:var(--ink);">ক্ষণস্থায়ী চ্যাটের নান্দনিকতা</span>
+        <span class="scale-note">— হেডলাইন</span>
+      </div>
+      <div class="scale-row">
+        <span class="scale-label">26/1.3</span>
+        <span style="font-size:18px; font-weight:600; line-height:1.3; color:var(--ink);">উইজেট হেডারের নাম</span>
+        <span class="scale-note">— টাইটেল</span>
+      </div>
+      <div class="scale-row">
+        <span class="scale-label">15/1.55</span>
+        <span style="font-size:15px; line-height:1.55; color:var(--ink);">বার্তার মূল টেক্সট</span>
+        <span class="scale-note">— বডি</span>
+      </div>
+      <div class="scale-row">
+        <span class="scale-label">12.5</span>
+        <span style="font-size:12.5px; color:var(--ink-dim);">টাইমস্ট্যাম্প, স্টেটাস</span>
+        <span class="scale-note">— ছোট</span>
+      </div>
+      <div class="scale-row">
+        <span class="scale-label">10.5</span>
+        <span style="font-size:10.5px; color:var(--ink-faint);">লিগ্যাল, কপিরাইট</span>
+        <span class="scale-note">— মাইক্রো</span>
+      </div>
+    </div>
+
+    <!-- RIGHT: JetBrains Mono intro -->
+    <div style="width:42%; display:flex; flex-direction:column; gap:14px;">
+      <div class="text-faint num" style="font-size:10px; font-weight:600; letter-spacing:.14em; text-transform:uppercase;">JetBrains Mono</div>
+      <div class="mono-demo">
+        সংখ্যা, কোড, আইডি, টাইমস্ট্যাম্প —<br>এক চ্যানেলে রেখে চোখকে ভিন্ন চ্যানেল শেখানো
+      </div>
+      <div class="mono-demo num" style="color:var(--primary-bright); font-size:14px;">
+        11:42 · msg_id 7f3a · 120ms
+      </div>
+
+      <div style="flex:1;"></div>
+
+      <!-- 3 rule chips -->
+      <div style="display:flex; flex-direction:column; gap:9px;">
+        <div class="rule-chip">
+          <span class="material-icons" style="font-size:16px; color:var(--primary-bright);">translate</span>
+          <span class="text-dim" style="font-size:11.5px; line-height:1.5;">বাংলা যুক্তাক্ষর ও কার-চিহ্ন রেন্ডারিং সব ব্রাউজারে যাচাই</span>
+        </div>
+        <div class="rule-chip">
+          <span class="material-icons" style="font-size:16px; color:var(--primary-bright);">format_line_spacing</span>
+          <span class="text-dim" style="font-size:11.5px; line-height:1.5;">লাইন-স্পেসিং <span class="num">1.5–1.6</span> — বাংলার উচ্চতার জন্য ইংরেজির <span class="num">1.2</span> যথেষ্ট নয়</span>
+        </div>
+        <div class="rule-chip">
+          <span class="material-icons" style="font-size:16px; color:var(--primary-bright);">font_download</span>
+          <span class="text-dim" style="font-size:11.5px; line-height:1.5;">দুই ফন্টের বেশি কখনো নয়</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

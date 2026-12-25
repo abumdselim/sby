@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<title>অ্যাক্সেসিবিলিটি চেকলিস্ট — সংখ্যায় প্রতিশ্রুতি</title>
+<link rel="stylesheet" href="global.css">
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+<style>
+  body { margin: 0; }
+  .chk-tbl { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .chk-tbl th {
+    text-align: left; font-size: 11px; font-weight: 700; letter-spacing: .06em;
+    color: var(--ink-dim); background: var(--surface-2);
+    padding: 9px 12px; border-bottom: 1px solid var(--line);
+  }
+  .chk-tbl td {
+    font-size: 12px; padding: 8px 12px;
+    border-bottom: 1px solid var(--line); color: var(--ink); line-height: 1.45;
+    vertical-align: middle;
+  }
+  .chk-tbl tr:last-child td { border-bottom: none; }
+  .tick { color: var(--ok-bright); font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="slide flex flex-col">
+  <!-- Header -->
+  <div>
+    <div class="kicker">A11Y · CHECKLIST</div>
+    <h1 class="mt-2" style="font-size:var(--fs-h1); font-weight:800; line-height:1.2;">অ্যাক্সেসিবিলিটি চেকলিস্ট — সংখ্যায় প্রতিশ্রুতি</h1>
+  </div>
+
+  <!-- Body -->
+  <div class="flex gap-6 mt-5 flex-1 min-h-0">
+    <!-- LEFT 55%: checklist table -->
+    <div style="width:55%;" class="flex flex-col">
+      <div class="card-soft overflow-hidden" style="padding:0;">
+        <table class="chk-tbl">
+          <colgroup>
+            <col style="width:8%"><col style="width:24%"><col style="width:68%">
+          </colgroup>
+          <thead>
+            <tr>
+              <th>✓</th>
+              <th>আইটেম</th>
+              <th>মান</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="tick">✓</td>
+              <td style="font-weight:700;">কনট্রাস্ট</td>
+              <td>সব টেক্সট-জোড়া <span class="num">≥4.5:1</span> (যেখানে সম্ভব AAA)</td>
+            </tr>
+            <tr>
+              <td class="tick">✓</td>
+              <td style="font-weight:700;">ফোকাস-রিং</td>
+              <td><span class="num">2px #1B7CF7</span> + <span class="num">2px</span> offset — কখনো মুছে না</td>
+            </tr>
+            <tr>
+              <td class="tick">✓</td>
+              <td style="font-weight:700;">কী-বোর্ড</td>
+              <td><span class="num">Esc</span> বন্ধ, <span class="num">Tab</span> ক্রম DOM-ক্রম, <span class="num">Shift+Enter</span> নতুন লাইন</td>
+            </tr>
+            <tr>
+              <td class="tick">✓</td>
+              <td style="font-weight:700;">স্ক্রিন-রিডার</td>
+              <td>নতুন বার্তা: <span class="num">aria-live=polite</span>; টাইপিং: <span class="num">aria-label</span> 'মালিক লিখছেন'</td>
+            </tr>
+            <tr>
+              <td class="tick">✓</td>
+              <td style="font-weight:700;">টাচ</td>
+              <td>সব টার্গেট <span class="num">≥32×32px</span></td>
+            </tr>
+            <tr>
+              <td class="tick">✓</td>
+              <td style="font-weight:700;">মোশন</td>
+              <td><span class="num">prefers-reduced-motion</span> সম্মান</td>
+            </tr>
+            <tr>
+              <td class="tick">✓</td>
+              <td style="font-weight:700;">ফর্ম</td>
+              <td><span class="num">label</span> সব ইনপুটে, placeholder label নয়</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- RIGHT 45%: 3 stat cards -->
+    <div class="flex flex-col gap-4" style="width:45%;">
+      <div class="card flex items-center gap-5 flex-1" style="padding:14px 20px;">
+        <div class="num flex-none" style="font-size:44px; font-weight:700; color:var(--primary-bright); line-height:1;">0</div>
+        <div style="font-size:var(--fs-small); line-height:1.6;">লঞ্চে a11y-ব্লকার থাকবে <span class="text-dim">(এসেশন নয়, গেট)</span></div>
+      </div>
+      <div class="card flex items-center gap-5 flex-1" style="padding:14px 20px;">
+        <div class="num flex-none" style="font-size:44px; font-weight:700; color:var(--primary-bright); line-height:1;">4.5:1</div>
+        <div style="font-size:var(--fs-small); line-height:1.6;">ন্যূনতম কনট্রাস্ট, হিসাব-নির্ভর <span class="text-dim">(স্লাইড ৭-এর টেবিল)</span></div>
+      </div>
+      <div class="card flex items-center gap-5 flex-1" style="padding:14px 20px;">
+        <div class="num flex-none" style="font-size:44px; font-weight:700; color:var(--primary-bright); line-height:1;">100%</div>
+        <div style="font-size:var(--fs-small); line-height:1.6;">কী-বোর্ড দিয়ে পূর্ণ চ্যাট-লুপ: খোলা→লেখা→পাঠানো→বন্ধ</div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

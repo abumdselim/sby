@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<title>মোশন স্পেক — ৬টি অ্যানিমেশনের সম্পূর্ণ সংজ্ঞা</title>
+<link rel="stylesheet" href="global.css">
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+<style>
+  body { margin: 0; }
+  .mot-tbl { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .mot-tbl th {
+    text-align: left; font-size: 11px; font-weight: 700; letter-spacing: .06em;
+    color: var(--ink-dim); background: var(--surface-2);
+    padding: 9px 12px; border-bottom: 1px solid var(--line);
+  }
+  .mot-tbl td {
+    font-size: 12px; padding: 9px 12px;
+    border-bottom: 1px solid var(--line); color: var(--ink); line-height: 1.5;
+    vertical-align: middle;
+  }
+  .mot-tbl tr:last-child td { border-bottom: none; }
+</style>
+</head>
+<body>
+<div class="slide flex flex-col">
+  <!-- Header -->
+  <div>
+    <div class="kicker">MOTION · SPEC</div>
+    <h1 class="mt-2" style="font-size:var(--fs-h1); font-weight:800; line-height:1.2;">মোশন স্পেক — ৬টি অ্যানিমেশনের সম্পূর্ণ সংজ্ঞা</h1>
+  </div>
+
+  <!-- Table -->
+  <div class="card-soft mt-5 overflow-hidden" style="padding:0;">
+    <table class="mot-tbl">
+      <colgroup>
+        <col style="width:17%"><col style="width:15%"><col style="width:34%"><col style="width:12%"><col style="width:22%">
+      </colgroup>
+      <thead>
+        <tr>
+          <th>অ্যানিমেশন</th>
+          <th>ট্রিগার</th>
+          <th>প্রপার্টি</th>
+          <th>সময়</th>
+          <th>easing</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td style="font-weight:700;">① প্যানেল-খোলা</td>
+          <td class="text-dim">লঞ্চার ক্লিক</td>
+          <td class="num" style="font-size:11px; color:var(--accent);">opacity 0→1, translateY 12px→0, scale .98→1</td>
+          <td class="num" style="color:var(--primary-bright); font-weight:600;">240ms</td>
+          <td class="num" style="font-size:10.5px; color:var(--ink-dim);">cubic-bezier(.2,.7,.3,1)</td>
+        </tr>
+        <tr>
+          <td style="font-weight:700;">② প্যানেল-বন্ধ</td>
+          <td class="text-dim">✕ বা ESC</td>
+          <td class="num" style="font-size:11px; color:var(--accent);">opacity→0, translateY→8px</td>
+          <td class="num" style="color:var(--primary-bright); font-weight:600;">160ms</td>
+          <td class="num" style="font-size:10.5px; color:var(--ink-dim);">ease-in</td>
+        </tr>
+        <tr>
+          <td style="font-weight:700;">③ নতুন বার্তা-প্রবেশ</td>
+          <td class="text-dim">push বা পোল</td>
+          <td class="num" style="font-size:11px; color:var(--accent);">opacity+translateY(8px)→0</td>
+          <td class="num" style="color:var(--primary-bright); font-weight:600;">180ms</td>
+          <td class="num" style="font-size:10.5px; color:var(--ink-dim);">ease-out</td>
+        </tr>
+        <tr>
+          <td style="font-weight:700;">④ টাইপিং-ডট</td>
+          <td class="text-dim">মালিকের টাইপিং</td>
+          <td class="num" style="font-size:11px; color:var(--accent);">৩-ডট bounce</td>
+          <td class="num" style="color:var(--primary-bright); font-weight:600;">400ms loop</td>
+          <td class="num" style="font-size:10.5px; color:var(--ink-dim);">ease-in-out</td>
+        </tr>
+        <tr>
+          <td style="font-weight:700;">⑤ ব্যাজ-পালস</td>
+          <td class="text-dim">আনরিড</td>
+          <td class="num" style="font-size:11px; color:var(--accent);">scale 1→1.15→1</td>
+          <td class="num" style="color:var(--primary-bright); font-weight:600;">800ms ×2</td>
+          <td class="num" style="font-size:10.5px; color:var(--ink-dim);">ease-in-out</td>
+        </tr>
+        <tr>
+          <td style="font-weight:700;">⑥ ফোকাস-রিং</td>
+          <td class="text-dim">ইনপুট ফোকাস</td>
+          <td class="num" style="font-size:11px; color:var(--accent);">box-shadow 0→2px ব্লু</td>
+          <td class="num" style="color:var(--primary-bright); font-weight:600;">120ms</td>
+          <td class="num" style="font-size:10.5px; color:var(--ink-dim);">linear</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Two note cards -->
+  <div class="flex gap-5 mt-4 flex-1 min-h-0">
+    <div class="card-soft flex items-start gap-3 flex-1" style="padding:14px 16px;">
+      <span class="material-icons flex-none" style="font-size:19px; color:var(--warn); margin-top:1px;">motion_photos_off</span>
+      <p class="text-dim" style="font-size:var(--fs-small); line-height:1.6;">prefers-reduced-motion=reduce হলে ①–⑥ সব transform-মুক্ত, শুধু opacity 80ms — সমান তথ্য-বাহক, শূন্য vestibular ট্রিগার</p>
+    </div>
+    <div class="card-soft flex items-start gap-3 flex-1" style="padding:14px 16px;">
+      <span class="material-icons flex-none" style="font-size:19px; color:var(--ok-bright); margin-top:1px;">memory</span>
+      <p class="text-dim" style="font-size:var(--fs-small); line-height:1.6;">সব মোশন GPU-কমিটেড: শুধু transform/opacity — layout/paint ট্রিগার করে এমন প্রপার্টি নিষিদ্ধ (60fps নিশ্চিত)</p>
+    </div>
+  </div>
+</div>
+</body>
+</html>

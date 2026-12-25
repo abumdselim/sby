@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<title>কালার ওয়ার্ল্ড</title>
+<link rel="stylesheet" href="global.css">
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+<style>
+  body { margin: 0; }
+  .color-card { display: flex; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+  .swatch { width: 190px; flex-shrink: 0; position: relative; border-right: 1px solid var(--line); }
+  .swatch .hex {
+    position: absolute; left: 14px; bottom: 12px;
+    font-family: var(--font-num); font-size: 15px; font-weight: 700; letter-spacing: .02em;
+  }
+  .cc-body { padding: 14px 18px; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+  .cc-name { font-size: 17px; font-weight: 700; }
+  .cc-role { font-size: 12px; line-height: 1.5; color: var(--ink-dim); }
+  .mini-chip { display: inline-flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 13px 6px 7px; }
+  .mini-dot { width: 16px; height: 16px; border-radius: 50%; border: 1px solid rgba(255,255,255,.25); flex-shrink: 0; }
+  .mini-name { font-size: 11.5px; font-weight: 700; color: var(--ink); white-space: nowrap; }
+  .mini-hex { font-family: var(--font-num); font-size: 10.5px; font-weight: 600; color: var(--ink-dim); white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="slide" style="padding:44px 60px; display:flex; flex-direction:column;">
+  <div style="display:flex; align-items:flex-end; justify-content:space-between; margin-bottom:16px;">
+    <div>
+      <div class="kicker num" style="margin-bottom:8px;">BRAND · COLOR</div>
+      <h1 style="font-size:31px; font-weight:800; line-height:1.25; color:var(--ink);">কালার ওয়ার্ল্ড — তিন রঙের মন্ত্রণালয়</h1>
+    </div>
+    <div class="rule" style="margin-bottom:8px;"></div>
+  </div>
+
+  <!-- 3 primary color cards -->
+  <div style="display:flex; flex-direction:column; gap:12px; margin-bottom:14px;">
+    <div class="color-card" style="height:104px;">
+      <div class="swatch" style="background:#1B7CF7;">
+        <div class="hex" style="color:#FFFFFF;">#1B7CF7</div>
+      </div>
+      <div class="cc-body" style="flex:1;">
+        <div class="cc-name" style="color:var(--primary-bright);">① Brand Blue — প্রাইমারি</div>
+        <div class="cc-role">প্রাইমারি অ্যাকশন: CTA বাটন, লিংক, ফোকাস রিং, ব্র্যান্ড মার্ক; কখনো বড় ফ্ল্যাট-ব্যাকগ্রাউন্ডে নয় (লোগো টাইল ছাড়া)</div>
+      </div>
+    </div>
+
+    <div class="color-card" style="height:104px;">
+      <div class="swatch" style="background:#F5F2E8;">
+        <div class="hex" style="color:#06090F;">#F5F2E8</div>
+      </div>
+      <div class="cc-body" style="flex:1;">
+        <div class="cc-name" style="color:var(--accent);">② Ivory — মার্ক ও হাইলাইট</div>
+        <div class="cc-role">মার্ক ও হাইলাইট: ডার্ক প্রেক্ষাপটে মূল টেক্সট/মার্ক; সাদা নয় — সামান্য উষ্ণ, তাই কম ক্লিনিকাল</div>
+      </div>
+    </div>
+
+    <div class="color-card" style="height:104px;">
+      <div class="swatch" style="background:#06090F; ">
+        <div class="hex" style="color:#F5F2E8;">#06090F</div>
+      </div>
+      <div class="cc-body" style="flex:1;">
+        <div class="cc-name" style="color:var(--ink);">③ Near-Black — ক্যানভাস</div>
+        <div class="cc-role">ক্যানভাস: সব ব্র্যান্ড-পৃষ্ঠের ভিত্তি; পিওর <span class="num">#000</span> নয়, একটু নীলাভ গভীরতা</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- secondary row -->
+  <div style="display:flex; align-items:center; gap:10px; flex-wrap:nowrap; margin-bottom:12px;">
+    <span class="text-faint num" style="font-size:10px; font-weight:600; letter-spacing:.14em; text-transform:uppercase; flex-shrink:0;">সেকেন্ডারি</span>
+    <span class="mini-chip"><span class="mini-dot" style="background:#5CA0FF;"></span><span class="mini-name">Support Blue-Bright</span><span class="mini-hex">#5CA0FF</span></span>
+    <span class="mini-chip"><span class="mini-dot" style="background:#98A2B5;"></span><span class="mini-name">Muted</span><span class="mini-hex">#98A2B5</span></span>
+    <span class="mini-chip"><span class="mini-dot" style="background:#229ED9;"></span><span class="mini-name">Telegram</span><span class="mini-hex">#229ED9</span></span>
+    <span class="mini-chip"><span class="mini-dot" style="background:#2E8B57;"></span><span class="mini-name">Success</span><span class="mini-hex">#2E8B57</span></span>
+    <span class="mini-chip"><span class="mini-dot" style="background:#C9A227;"></span><span class="mini-name">Warning</span><span class="mini-hex">#C9A227</span></span>
+    <span class="mini-chip"><span class="mini-dot" style="background:#B23C3C;"></span><span class="mini-name">Error</span><span class="mini-hex">#B23C3C</span></span>
+  </div>
+
+  <!-- roles annotation under secondary row -->
+  <div class="text-faint" style="font-size:11px; letter-spacing:.02em; margin-bottom:12px;">
+    hover/ডার্কে লিংক &nbsp;·&nbsp; সেকেন্ডারি টেক্সট &nbsp;·&nbsp; শুধু টেলিগ্রাম-সংশ্লিষ্ট উপাদানে &nbsp;·&nbsp; সফল &nbsp;·&nbsp; সতর্ক &nbsp;·&nbsp; ত্রুটি
+  </div>
+
+  <!-- 60-30-10 rule -->
+  <div style="border-top:1px solid var(--line); padding-top:12px; display:flex; align-items:center; gap:12px;">
+    <!-- proportion bar -->
+    <div style="display:flex; width:300px; height:14px; border-radius:7px; overflow:hidden; border:1px solid var(--line); flex-shrink:0;">
+      <div style="width:60%; background:#06090F;"></div>
+      <div style="width:30%; background:#0D1420; border-left:1px solid var(--line);"></div>
+      <div style="width:10%; background:#1B7CF7;"></div>
+    </div>
+    <span class="text-dim" style="font-size:12.5px;"><span class="num" style="color:var(--primary-bright); font-weight:600;">60-30-10</span> ভাগ: <span class="num">60%</span> ক্যানভাস, <span class="num">30%</span> সারফেস, <span class="num">10%</span> ব্লু/আইভরি অ্যাকসেন্ট — নীল দুর্লভ থাকে, তাই মূল্যবান</span>
+  </div>
+</div>
+</body>
+</html>

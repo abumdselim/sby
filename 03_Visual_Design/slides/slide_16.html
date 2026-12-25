@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<title>টেলিগ্রাম নোটিফিকেশন কার্ড</title>
+<link rel="stylesheet" href="global.css">
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+<style>
+body{margin:0;background:var(--bg);}
+.dcard{display:flex;gap:12px;align-items:flex-start;padding:13px 16px;}
+.dn{width:28px;height:28px;border-radius:9px;background:var(--primary-dim);color:var(--primary-bright);font-family:var(--font-num);font-size:12.5px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none;margin-top:1px;}
+</style>
+</head>
+<body>
+<div class="slide" style="display:flex;flex-direction:column;padding:46px 60px 40px;">
+  <div style="display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:20px;">
+    <div>
+      <div class="kicker">TELEGRAM · NOTIFICATION</div>
+      <h1 style="font-family:var(--font-heading);font-size:var(--fs-h2);font-weight:800;margin-top:6px;">টেলিগ্রাম কার্ড — ২০ লাইনের নিচে সব বলা</h1>
+    </div>
+    <div class="rule" style="margin-bottom:8px;"></div>
+  </div>
+
+  <div style="display:flex;gap:40px;flex:1;min-height:0;">
+
+    <!-- বাম ৪৫%: টেলিগ্রাম-ডার্ক কার্ড -->
+    <div style="flex:0 0 45%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;">
+      <div style="width:400px;background:#000000;border:1px solid var(--line);border-radius:12px;box-shadow:0 24px 60px rgba(0,0,0,.6);padding:0;overflow:hidden;">
+        <div style="padding:16px 18px 14px;">
+          <div style="display:flex;align-items:baseline;justify-content:space-between;margin-bottom:7px;">
+            <div style="font-size:14px;font-weight:700;color:#FFFFFF;">mishu.dev টিম</div>
+            <div class="num" style="font-size:11px;color:#7E8794;">11:42</div>
+          </div>
+          <div style="font-size:14px;color:#E8EDF4;line-height:1.6;">রহিম আহমেদ — ঢাকার বাইরে ডেলিভারি দেন?</div>
+          <div style="font-size:12px;color:#7E8794;line-height:1.55;margin-top:7px;">↩ এই নোটিফিকেশনের নিচে উত্তর দিন — সরাসরি ভিজিটরে যাবে</div>
+          <div style="margin-top:12px;">
+            <div style="display:inline-flex;align-items:center;gap:6px;background:var(--telegram);color:#fff;border-radius:8px;padding:8px 16px;font-size:12.5px;font-weight:600;">
+              <span class="material-icons" style="font-size:15px;">reply</span>উত্তর দিন
+            </div>
+          </div>
+        </div>
+        <div style="border-top:1px solid #14181F;background:#0B0F14;padding:8px 18px;display:flex;align-items:center;gap:8px;">
+          <span class="material-icons" style="font-size:14px;color:var(--telegram);">info</span>
+          <div style="font-size:10.5px;color:#7E8794;">ForceReply চালু — উত্তর সরাসরি ভিজিটরের বাবলে পৌঁছবে</div>
+        </div>
+      </div>
+      <div style="font-size:11px;color:var(--ink-faint);">টেলিগ্রাম ডার্ক-ডিফল্ট রেন্ডারিং · নেটিভ কনট্রাস্ট</div>
+    </div>
+
+    <!-- ডান ৫৫%: ৪ সিদ্ধান্ত -->
+    <div style="flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:11px;">
+      <div class="card dcard">
+        <div class="dn">①</div>
+        <div style="font-size:12.5px;color:var(--ink);line-height:1.6;"><b style="color:var(--primary-bright);">প্রেরকের নাম = সাইটের ব্র্যান্ড-নাম:</b> একাধিক সাইটের মালিক বিভ্রান্তি ছাড়াই আলাদা করেন</div>
+      </div>
+      <div class="card dcard">
+        <div class="dn">②</div>
+        <div style="font-size:12.5px;color:var(--ink);line-height:1.6;"><b style="color:var(--primary-bright);">ফরম্যাট:</b> প্রথমে ভিজিটরের প্রদত্ত নাম (থাকলে), তারপর টেক্সট — স্ক্যান-বান্ধব</div>
+      </div>
+      <div class="card dcard">
+        <div class="dn">③</div>
+        <div style="font-size:12.5px;color:var(--ink);line-height:1.6;"><b style="color:var(--primary-bright);"><span class="num">ForceReply(selective)</span>:</b> রিপ্লাই-বাটন নোটিফিকেশনের গায়েই — সঠিক অ্যাংকরের পথ (<span class="num">R1</span>)</div>
+      </div>
+      <div class="card dcard">
+        <div class="dn">④</div>
+        <div style="font-size:12.5px;color:var(--ink);line-height:1.6;"><b style="color:var(--primary-bright);">বার্তায় মার্কডাউন-বোল্ড নয়</b> — ফোনের নোটিফিকেশন-স্ট্যাকে শান্ত পাঠযোগ্যতা</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;padding:4px 6px;">
+        <span class="material-icons" style="color:var(--warn);font-size:18px;">content_cut</span>
+        <div style="font-size:12.5px;color:var(--ink-dim);line-height:1.55;">দৈর্ঘ্য-সীমা: প্রথম <span class="num">২০০</span> অক্ষর + ভিজিটরের নাম; বেশি হলে ট্রাঙ্কেট + …</div>
+      </div>
+    </div>
+
+  </div>
+</div>
+</body>
+</html>

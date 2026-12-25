@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<title>মোবাইল আচরণ</title>
+<link rel="stylesheet" href="global.css">
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+<style>
+body{margin:0;background:var(--bg);}
+.mcard{display:flex;gap:14px;align-items:flex-start;padding:16px 18px;}
+.mcard-n{width:30px;height:30px;border-radius:9px;background:var(--primary-dim);color:var(--primary-bright);font-family:var(--font-num);font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none;margin-top:2px;}
+</style>
+</head>
+<body>
+<div class="slide" style="display:flex;flex-direction:column;padding:46px 60px 40px;">
+  <div style="display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:20px;">
+    <div>
+      <div class="kicker">WIDGET · MOBILE</div>
+      <h1 style="font-family:var(--font-heading);font-size:var(--fs-h2);font-weight:800;margin-top:6px;">মোবাইলে উইজেট — অতিথির প্রথম অভিজ্ঞতা</h1>
+    </div>
+    <div class="rule" style="margin-bottom:8px;"></div>
+  </div>
+
+  <div style="display:flex;gap:40px;flex:1;min-height:0;">
+
+    <!-- বাম: ফোন-ফ্রেম ৩২০×৫৬০ -->
+    <div style="flex:none;display:flex;align-items:center;">
+      <div style="width:320px;height:560px;border-radius:36px;border:3px solid var(--line);background:var(--bg-soft);box-shadow:0 28px 70px rgba(0,0,0,.55);overflow:hidden;display:flex;flex-direction:column;transform:scale(.93);transform-origin:center;">
+        <!-- নচ -->
+        <div style="height:22px;display:flex;align-items:center;justify-content:center;flex:none;">
+          <div style="width:90px;height:12px;border-radius:999px;background:var(--line);"></div>
+        </div>
+        <!-- হেডার -->
+        <div style="height:46px;background:#FFFFFF;border-bottom:1px solid #E2E8F0;display:flex;align-items:center;padding:0 12px;gap:8px;flex:none;">
+          <div style="width:22px;height:22px;border-radius:50%;background:var(--primary);"></div>
+          <div style="font-size:12px;font-weight:700;color:#111827;">mishu.dev টিম</div>
+          <div style="width:7px;height:7px;border-radius:50%;background:var(--ok);margin-left:auto;"></div>
+          <span class="material-icons" style="font-size:15px;color:#9CA3AF;">close</span>
+        </div>
+        <!-- বার্তা-তালিকা -->
+        <div style="flex:1;background:#F7F9FB;padding:12px;display:flex;flex-direction:column;gap:9px;overflow:hidden;">
+          <div style="text-align:center;font-size:9.5px;color:#6B7280;">দুপুর ১২:০৫ থেকে আমরা অনলাইন</div>
+          <div style="align-self:flex-start;max-width:78%;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:14px;border-top-left-radius:4px;padding:8px 11px;font-size:11.5px;color:#111827;line-height:1.5;">হ্যাঁ, স্টকে আছে!</div>
+          <div style="align-self:flex-end;max-width:78%;background:var(--primary);border-radius:14px;border-top-right-radius:4px;padding:8px 11px;font-size:11.5px;color:#fff;line-height:1.5;">পাইরাইসিং-এ পাবেন?</div>
+          <div style="align-self:flex-start;max-width:78%;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:14px;border-top-left-radius:4px;padding:8px 11px;font-size:11.5px;color:#111827;line-height:1.5;">আজই শিপ হয় ✅</div>
+        </div>
+        <!-- ইনপুট-বার -->
+        <div style="padding:10px 12px 18px;background:#FFFFFF;border-top:1px solid #E2E8F0;display:flex;align-items:center;gap:8px;flex:none;">
+          <div style="flex:1;height:34px;border-radius:999px;border:1px solid #E2E8F0;background:#F7F9FB;display:flex;align-items:center;padding:0 12px;font-size:11px;color:#9CA3AF;">আপনার বার্তা লিখুন…</div>
+          <div style="width:32px;height:32px;border-radius:50%;background:var(--primary);display:flex;align-items:center;justify-content:center;flex:none;"><span class="material-icons" style="color:#fff;font-size:16px;">send</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ডান: ৪টি নিয়ম-কার্ড -->
+    <div style="flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:13px;">
+      <div class="card mcard">
+        <div class="mcard-n">①</div>
+        <div style="font-size:12.5px;color:var(--ink);line-height:1.6;"><b style="color:var(--primary-bright);">ফুল-স্ক্রিন শিট:</b> <span class="num">&lt;768px</span>-এ প্যানেল স্ক্রিন জুড়ে যায় — safe-area inset মানে</div>
+      </div>
+      <div class="card mcard">
+        <div class="mcard-n">②</div>
+        <div style="font-size:12.5px;color:var(--ink);line-height:1.6;"><b style="color:var(--primary-bright);">ইনপুট-ফোকাস:</b> কী-বোর্ড উঠলে visualViewport API দিয়ে ভিউপোর্ট resize হ্যান্ডেল, ইনপুট কখনো ঢাকা পড়ে না</div>
+      </div>
+      <div class="card mcard">
+        <div class="mcard-n">③</div>
+        <div style="font-size:12.5px;color:var(--ink);line-height:1.6;"><b style="color:var(--primary-bright);"><span class="num">৩২px</span> ট্যাপ-টার্গেট:</b> পাঠানো-বাটন, চিপ — সব স্পর্শ-নিয়ন্ত্রণ <span class="num">৩২px+</span> (Apple HIG)</div>
+      </div>
+      <div class="card mcard">
+        <div class="mcard-n">④</div>
+        <div style="font-size:12.5px;color:var(--ink);line-height:1.6;"><b style="color:var(--primary-bright);">পারফরম্যান্স:</b> প্যানেল-খোলা <span class="num">&lt;120ms</span>, প্রথম বার্তা-রেন্ডার <span class="num">&lt;100ms</span> — মোশন <span class="num">60fps</span></div>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;padding:2px 4px;">
+        <span class="material-icons" style="color:var(--warn);font-size:18px;">do_not_touch</span>
+        <div style="font-size:12.5px;color:var(--ink-dim);line-height:1.55;">উইজেট কখনো হোস্ট-পেজের টেক্সট-সিলেকশন, স্ক্রল, জেসচার দখল করে না — আইফ্রেম sandbox ও touch-action নিয়ন্ত্রণে।</div>
+      </div>
+    </div>
+
+  </div>
+</div>
+</body>
+</html>

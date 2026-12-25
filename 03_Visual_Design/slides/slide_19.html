@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<title>ডিজাইন টোকেন — সব পৃষ্ঠার এক সত্য</title>
+<link rel="stylesheet" href="global.css">
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+<style>
+  body { margin: 0; }
+  .tok-tbl { width: 100%; border-collapse: collapse; }
+  .tok-tbl th {
+    text-align: left; font-size: 11px; font-weight: 700; letter-spacing: .06em;
+    color: var(--ink-dim); background: var(--surface-2);
+    padding: 9px 12px; border-bottom: 1px solid var(--line);
+  }
+  .tok-tbl td {
+    font-size: var(--fs-small); padding: 7.5px 12px;
+    border-bottom: 1px solid var(--line); color: var(--ink); line-height: 1.45;
+    vertical-align: middle;
+  }
+  .tok-tbl tr:last-child td { border-bottom: none; }
+</style>
+</head>
+<body>
+<div class="slide flex flex-col">
+  <!-- Header -->
+  <div>
+    <div class="kicker">SYSTEM · TOKENS</div>
+    <h1 class="mt-2" style="font-size:var(--fs-h1); font-weight:800; line-height:1.2;">ডিজাইন টোকেন — সব পৃষ্ঠার এক সত্য</h1>
+  </div>
+
+  <!-- Table -->
+  <div class="card-soft mt-5 overflow-hidden" style="padding:0;">
+    <table class="tok-tbl">
+      <thead>
+        <tr>
+          <th style="width:24%;">টোকেন</th>
+          <th style="width:20%;">মান</th>
+          <th style="width:33%;">ব্যবহার</th>
+          <th style="width:23%;">অবস্থান</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="num" style="color:var(--primary-bright); font-weight:600; font-size:12px;">--color-primary</td>
+          <td class="num" style="color:var(--accent);">#1B7CF7</td>
+          <td>CTA, লিংক, ফোকাস</td>
+          <td class="text-dim">উইজেট+ড্যাশবোর্ড</td>
+        </tr>
+        <tr>
+          <td class="num" style="color:var(--primary-bright); font-weight:600; font-size:12px;">--color-ink</td>
+          <td class="num" style="color:var(--accent);">#E8EDF4</td>
+          <td>মূল টেক্সট</td>
+          <td class="text-dim">ড্যাশবোর্ড</td>
+        </tr>
+        <tr>
+          <td class="num" style="color:var(--primary-bright); font-weight:600; font-size:12px;">--color-surface</td>
+          <td class="num" style="color:var(--accent);">#0D1420</td>
+          <td>কার্ড</td>
+          <td class="text-dim">ড্যাশবোর্ড</td>
+        </tr>
+        <tr>
+          <td class="num" style="color:var(--primary-bright); font-weight:600; font-size:12px;">--radius-card</td>
+          <td class="num" style="color:var(--accent);">14px</td>
+          <td>প্যানেল, কার্ড</td>
+          <td class="text-dim">সব</td>
+        </tr>
+        <tr>
+          <td class="num" style="color:var(--primary-bright); font-weight:600; font-size:12px;">--radius-pill</td>
+          <td class="num" style="color:var(--accent);">999px</td>
+          <td>বাটন, চিপ</td>
+          <td class="text-dim">সব</td>
+        </tr>
+        <tr>
+          <td class="num" style="color:var(--primary-bright); font-weight:600; font-size:12px;">--space-1..4</td>
+          <td class="num" style="color:var(--accent);">4/8/16/24px</td>
+          <td>সব স্পেসিং</td>
+          <td class="text-dim">সব</td>
+        </tr>
+        <tr>
+          <td class="num" style="color:var(--primary-bright); font-weight:600; font-size:12px;">--font-heading</td>
+          <td class="num" style="color:var(--accent); font-size:11.5px;">Noto Sans Bengali 700</td>
+          <td>শিরোনাম</td>
+          <td class="text-dim">সব</td>
+        </tr>
+        <tr>
+          <td class="num" style="color:var(--primary-bright); font-weight:600; font-size:12px;">--font-num</td>
+          <td class="num" style="color:var(--accent); font-size:11.5px;">JetBrains Mono</td>
+          <td>সংখ্যা, আইডি, সময়</td>
+          <td class="text-dim">সব</td>
+        </tr>
+        <tr>
+          <td class="num" style="color:var(--primary-bright); font-weight:600; font-size:12px;">--dur-fast</td>
+          <td class="num" style="color:var(--accent);">120ms</td>
+          <td>হোভার, প্রেস</td>
+          <td class="text-dim">সব</td>
+        </tr>
+        <tr>
+          <td class="num" style="color:var(--primary-bright); font-weight:600; font-size:12px;">--dur-base</td>
+          <td class="num" style="color:var(--accent);">240ms</td>
+          <td>প্যানেল, পেজ-ওপেন</td>
+          <td class="text-dim">সব</td>
+        </tr>
+        <tr>
+          <td class="num" style="color:var(--primary-bright); font-weight:600; font-size:12px;">--ease-standard</td>
+          <td class="num" style="color:var(--accent); font-size:11px;">cubic-bezier(.2,.7,.3,1)</td>
+          <td>সব মোশন</td>
+          <td class="text-dim">সব</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Footnote -->
+  <div class="flex items-start gap-3 mt-4" style="background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:12px 16px;">
+    <span class="material-icons" style="font-size:18px; color:var(--primary-bright); margin-top:2px;">swap_horiz</span>
+    <p class="text-dim" style="font-size:var(--fs-small); line-height:1.6;">টোকেন তিন জায়গায় রূপান্তরিত: CSS custom properties (উইজেট), design-tokens JSON (ড্যাশবোর্ড), wrangler vars (সার্ভার-ডিফল্ট)। এক জায়গায় বদল, তিন জায়গায় প্রতিফলন।</p>
+  </div>
+</div>
+</body>
+</html>
