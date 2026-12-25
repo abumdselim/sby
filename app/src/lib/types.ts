@@ -93,6 +93,24 @@ export interface VisitorRow {
   display_name: string | null;
   first_seen: string;
   last_active: string;
+  email: string | null;
+  phone: string | null;
+}
+
+/** A registered hosted-service account (one business = one site). */
+export interface AccountRow {
+  id: string;
+  user_id: string; // 'sb-xxxxxxxxx' — owner-facing credential half
+  business_name: string;
+  logo: string | null; // data URL
+  email: string | null;
+  phone: string | null;
+  password_hash: string; // pbkdf2$…
+  plan: 'free' | 'premium';
+  telegram_user_id: number | null; // set at bot auth
+  telegram_chat_id: number | null;
+  site_id: string;
+  created_at: string;
 }
 
 export interface ChatMessageRow {
@@ -113,6 +131,16 @@ export interface ChatMessageRow {
 export function newSiteKey(): string {
   return (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, '').slice(0, 26);
 }
+
+/** Account user id: `sb-` + 9 chars from a lookalike-free alphabet. */
+export function newAccountUserId(): string {
+  const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const b = crypto.getRandomValues(new Uint8Array(9));
+  return `sb-${Array.from(b, (x) => alphabet[x % alphabet.length]!).join('')}`;
+}
+
+/** Account user ids look like `sb-xxxxxxxxx` (lowercase, no lookalikes). */
+export const ACCOUNT_USER_ID_RE = /^sb-[a-hj-km-np-z2-9]{9}$/;
 
 /** D1 TEXT id: lower(hex(randomblob(16))) equivalent, done at the edge. */
 export function newId(): string {

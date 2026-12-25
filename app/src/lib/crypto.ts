@@ -100,6 +100,58 @@ export async function timingSafeEqual(a: string, b: string): Promise<boolean> {
   return diff === 0;
 }
 
+// ---- Password hashing (account/Mini App login) ----
+// PBKDF2-SHA256. Logins are rare and IP-rate-limited; the iteration count is
+// the security/cpu-budget tradeoff for the Workers free tier.
+
+const PBKDF2_ITERATIONS = 100_000;
+
+function toHex(buf: ArrayBuffer | Uint8Array): string {
+  return Array.from(buf instanceof Uint8Array ? buf : new Uint8Array(buf), (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+/** Hash a password into `pbkdf2$<iters>$<salt-hex>$<hash-hex>` (D1 TEXT). */
+export async function hashPassword(password: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits'],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt, iterations: PBKDF2_ITERATIONS },
+    keyMaterial,
+    256,
+  );
+  return `pbkdf2$${PBKDF2_ITERATIONS}$${toHex(salt)}$${toHex(bits)}`;
+}
+
+/** Constant-time password check against a stored pbkdf2$… string. */
+export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  const parts = stored.split('$');
+  if (parts.length !== 4 || parts[0] !== 'pbkdf2') return false;
+  const iterations = Number(parts[1]);
+  if (!iterations || iterations > 1_000_000) return false;
+  const salt = Uint8Array.from((parts[2]!.match(/../g) ?? []).map((h) => parseInt(h, 16)));
+  const expected = parts[3]!;
+  if (salt.length !== 16) return false;
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits'],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt, iterations },
+    keyMaterial,
+    256,
+  );
+  return timingSafeEqual(toHex(bits), expected);
+}
+
 /**
  * Per-site IP hash: HMAC-SHA256(pepper, ip) first 16 hex — HMAC, not bare
  * SHA-256, so a leaked digest doesn't allow global linkability. Raw IPs are

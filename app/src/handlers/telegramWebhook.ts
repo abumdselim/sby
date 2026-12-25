@@ -3,10 +3,10 @@
 // ALWAYS return 200 to Telegram (it retries non-2xx aggressively);
 // log a structured line {route, site_id, ms, status} instead.
 
-import type { Env, SiteRow, ChatMessageRow } from '../lib/types';
+import type { Env, SiteRow, AccountRow, ChatMessageRow } from '../lib/types';
 import { timingSafeEqual } from '../lib/crypto';
-import { callBotApi, sanitizeForTelegram, type TgUpdate, type TgMessage } from '../lib/telegram';
-import { nowIso, newId } from '../lib/types';
+import { callBotApi, sanitizeForTelegram, escapeHtml, type TgUpdate, type TgMessage } from '../lib/telegram';
+import { nowIso, newId, ACCOUNT_USER_ID_RE } from '../lib/types';
 import type { OwnerPusher } from '../lib/ratelimit';
 import { jsonErr } from '../lib/types';
 
@@ -71,8 +71,10 @@ export async function handleTelegramWebhook(
  * first-class for "bring your own bot" sites.
  *
  * /start handling on the shared bot:
- *   - /start <site_key>     → claim that specific site for this chat
- *   - bare /start           → welcome + onboarding hint (no binding)
+ *   - /start <user_id>       → authenticate a REGISTERED account (hosted flow)
+ *   - /start <site_key>      → claim that specific site for this chat (wizard flow)
+ *   - bare /start            → welcome + onboarding hint (no binding)
+ * A bare message that is exactly a user ID (sb-…) also authenticates.
  * Replies route by anchor within THIS owner's sites only.
  */
 export async function handleSharedWebhook(request: Request, env: Env): Promise<Response> {
@@ -101,6 +103,15 @@ export async function handleSharedWebhook(request: Request, env: Env): Promise<R
   }
 
   if (!msg?.text || !chatId || !fromId) {
+    return Response.json({ ok: true });
+  }
+
+  // A bare message that is exactly a registered user ID authenticates the
+  // account (hosted flow: register on the site → copy the sb-… ID → send it).
+  const trimmed = msg.text.trim();
+  if (ACCOUNT_USER_ID_RE.test(trimmed)) {
+    await handleAccountAuth(env, trimmed, chatId, fromId, msg);
+    console.log(JSON.stringify({ route: 'shared-webhook', site_id: null, ms: Date.now() - started, status: 200, auth: true }));
     return Response.json({ ok: true });
   }
 
@@ -138,8 +149,14 @@ async function handleSharedStart(
     // Bare /start: welcome onboarding. Never binds anything.
     await callBotApi('sendMessage', token, {
       chat_id: chatId,
-      text: '👋 Welcome to Standby! Your website chat lands right here in Telegram.\n\nAdd a site from the dashboard (https://try.standby.im/admin/), then open its setup link — or send /start <site-key> with the key the dashboard shows.',
+      text: '👋 Welcome to Standby! Your website chat lands right here in Telegram.\n\nNew here? Create your business at https://try.standby.im/register/ — you get a user ID (sb-…). Send it to this chat and you\'re connected.\n\nAlready registered? Just send your user ID.',
     });
+    return;
+  }
+
+  // /start <user_id>: authenticate a REGISTERED account (hosted flow).
+  if (ACCOUNT_USER_ID_RE.test(arg)) {
+    await handleAccountAuth(env, arg, chatId, fromId, msg);
     return;
   }
 
@@ -248,6 +265,118 @@ async function routeSharedMessage(
   ]);
   const stub = env.SESSION_ROOM.get(env.SESSION_ROOM.idFromName(target.session_id)) as unknown as OwnerPusher;
   await stub.pushOwnerMessage(clean, id, null).catch(() => undefined);
+}
+
+/** Authenticate a REGISTERED account inside the shared bot: binds this
+ *  Telegram chat to the account's business, sends the branded welcome, and
+ *  installs the Mini App as the chat's menu button. Idempotent: re-sending
+ *  the user ID re-sends the welcome. Anti-hijack mirrors the site-claim
+ *  rules: a claimed account can never be stolen by a second chat, and on the
+ *  free plan one Telegram account can only manage one business. */
+async function handleAccountAuth(
+  env: Env,
+  userId: string,
+  chatId: number,
+  fromId: number,
+  msg: TgMessage,
+): Promise<void> {
+  const token = env.AUTH_BOT_TOKEN;
+  const account = await env.DB.prepare(`SELECT * FROM accounts WHERE user_id = ?`)
+    .bind(userId.toLowerCase())
+    .first<AccountRow>();
+  if (!account) {
+    await callBotApi('sendMessage', token, {
+      chat_id: chatId,
+      text: "I don't recognize that user ID. Copy it again from your registration confirmation (it looks like sb-xxxx).",
+    });
+    return;
+  }
+
+  // The account's site must be free (or already bound to THIS chat).
+  const site = await env.DB.prepare(`SELECT owner_chat_id FROM sites WHERE id = ?`)
+    .bind(account.site_id)
+    .first<{ owner_chat_id: number | null }>();
+  if (site && site.owner_chat_id !== null && site.owner_chat_id !== chatId) {
+    await callBotApi('sendMessage', token, {
+      chat_id: chatId,
+      text: 'This user ID is already connected to another Telegram account.',
+    });
+    return;
+  }
+
+  // Free plan: one Telegram account manages one business. (Premium may bind
+  // the same Telegram account to several businesses.)
+  const other = await env.DB.prepare(
+    `SELECT plan FROM accounts WHERE telegram_user_id = ? AND id != ? LIMIT 1`,
+  )
+    .bind(fromId, account.id)
+    .first<{ plan: string }>();
+  if (other && (other.plan === 'free' || account.plan === 'free')) {
+    await callBotApi('sendMessage', token, {
+      chat_id: chatId,
+      text: 'One Telegram account manages one business on the free plan. 📈 Premium unlocks more businesses and team members — upgrade at https://try.standby.im/register/ (or contact support).',
+    });
+    return;
+  }
+
+  // Bind: the account, its site, and the identity row — one atomic batch.
+  const handle = msg.from?.username ?? msg.from?.first_name ?? 'owner';
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE accounts SET telegram_user_id = ?, telegram_chat_id = ? WHERE id = ?`,
+    ).bind(fromId, chatId, account.id),
+    env.DB.prepare(
+      `UPDATE sites SET owner_chat_id = ?, owner_telegram_user_id = ?, is_shared = 1,
+       start_token = NULL, start_token_expires_at = NULL WHERE id = ?`,
+    ).bind(chatId, fromId, account.site_id),
+    env.DB.prepare(
+      `INSERT INTO admin_users (telegram_user_id, handle, created_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(telegram_user_id) DO UPDATE SET handle = excluded.handle`,
+    ).bind(fromId, handle, nowIso()),
+  ]);
+
+  await sendBusinessWelcome(env, { ...account, telegram_user_id: fromId, telegram_chat_id: chatId }, chatId);
+}
+
+/** Branded welcome: business logo as the photo, the caption confirms the
+ *  connection, and one button opens the Mini App dashboard. Also installs
+ *  the dashboard as the chat's ☰ menu button so it is always one tap away. */
+async function sendBusinessWelcome(env: Env, account: AccountRow, chatId: number): Promise<void> {
+  const host = env.WORKER_HOST ?? 'https://try.standby.im';
+  const caption =
+    `✅ <b>${escapeHtml(account.business_name)}</b> is connected!\n\n` +
+    `Customer messages from your site arrive right here — reply under any notification and your answer reaches that visitor instantly.\n\n` +
+    `Your user ID: <code>${account.user_id}</code> — keep it; it signs you into the dashboard below.`;
+  const keyboard = {
+    inline_keyboard: [[{ text: '📊 Open dashboard', web_app: { url: `${host}/mini/` } }]],
+  };
+
+  let sent = false;
+  if (account.logo) {
+    const r = await callBotApi('sendPhoto', env.AUTH_BOT_TOKEN, {
+      chat_id: chatId,
+      photo: `${host}/api/logo/${account.user_id}`,
+      caption,
+      parse_mode: 'HTML',
+      reply_markup: keyboard,
+    });
+    sent = r.ok;
+  }
+  if (!sent) {
+    await callBotApi('sendMessage', env.AUTH_BOT_TOKEN, {
+      chat_id: chatId,
+      text: caption,
+      parse_mode: 'HTML',
+      disable_web_page_preview: true,
+      reply_markup: keyboard,
+    });
+  }
+
+  await callBotApi('setChatMenuButton', env.AUTH_BOT_TOKEN, {
+    chat_id: chatId,
+    menu_button: { type: 'web_app', text: 'Dashboard', web_app: { url: `${host}/mini/` } },
+  });
 }
 
 async function lookupSite(env: Env, siteKey: string): Promise<SiteRow | null> {

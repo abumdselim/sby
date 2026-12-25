@@ -23,6 +23,11 @@
     website: document.getElementById('website'),
     close: document.getElementById('close'),
     reconnecting: document.getElementById('reconnecting'),
+    leadToggle: document.getElementById('leadtoggle'),
+    leadForm: document.getElementById('leadform'),
+    leadName: document.getElementById('lead-name'),
+    leadEmail: document.getElementById('lead-email'),
+    leadPhone: document.getElementById('lead-phone'),
   };
 
   var state = {
@@ -35,9 +40,29 @@
     wsRetries: 0,
     pollTimer: null,
     pollDelay: 5000,
+    lead: { name: null, email: null, phone: null }, // optional contact details
   };
 
   document.documentElement.style.setProperty('--accent', state.accent);
+
+  // ---- optional lead details (name / email / phone) ----
+  el.leadToggle.hidden = false;
+  el.leadToggle.addEventListener('click', function () {
+    el.leadForm.hidden = !el.leadForm.hidden;
+    if (!el.leadForm.hidden) el.leadName.focus();
+  });
+  el.leadForm.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    state.lead.name = el.leadName.value.trim() || null;
+    state.lead.email = el.leadEmail.value.trim() || null;
+    state.lead.phone = el.leadPhone.value.trim() || null;
+    el.leadForm.hidden = true;
+    var saved = state.lead.name || state.lead.email || state.lead.phone;
+    el.leadToggle.classList.toggle('saved', !!saved);
+    el.leadToggle.textContent = saved
+      ? '✓ Contact details saved' + (state.lead.name ? ' — ' + state.lead.name : '')
+      : '＋ Contact details (optional — so they can reach you back)';
+  });
 
   // ---- rendering ----
   function addMsg(m, pending) {
@@ -137,7 +162,9 @@
         client_message_id: clientMessageId,
         text: text,
         page_url: referrer,
-        name: null,
+        name: state.lead.name,
+        email: state.lead.email,
+        phone: state.lead.phone,
       }),
     })
       .then(function (r) { return r.json(); })

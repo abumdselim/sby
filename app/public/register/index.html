@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Create your business — Standby</title>
+<link rel="icon" type="image/png" href="/brand/favicon.png">
+<style>
+  :root {
+    --accent: #1B7CF7; --bg: #0B111C; --card: #131C2E; --border: #1E293B;
+    --text: #E6EDF7; --muted: #8FA3C0; --ok: #4ade80; --err: #f87171;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+         background: var(--bg); color: var(--text); font-size: 15px; line-height: 1.55;
+         -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 460px; margin: 0 auto; padding: 28px 20px 60px; }
+  .logo { display: block; margin: 0 auto 18px; height: 34px; }
+  h1 { font-size: 1.5rem; text-align: center; font-weight: 800; letter-spacing: -.3px; }
+  p.sub { color: var(--muted); text-align: center; margin: 8px 0 24px; font-size: 14px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 22px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 14px 0 6px; }
+  label:first-child { margin-top: 0; }
+  input[type=text], input[type=email], input[type=password] {
+    width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+    padding: 11px 13px; color: var(--text); font-size: 15px; outline: none;
+  }
+  input:focus { border-color: var(--accent); }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .logo-row { display: flex; align-items: center; gap: 14px; }
+  .logo-prev { width: 56px; height: 56px; border-radius: 12px; border: 1px solid var(--border);
+               object-fit: cover; background: var(--bg); flex: 0 0 auto; }
+  button.primary { width: 100%; margin-top: 20px; background: var(--accent); color: #fff; border: 0;
+                   border-radius: 12px; padding: 13px; font-size: 15px; font-weight: 700; cursor: pointer;
+                   transition: filter 120ms; }
+  button.primary:hover { filter: brightness(1.12); }
+  button.primary:disabled { opacity: .6; cursor: default; }
+  .ghostbtn { background: none; border: 1px solid var(--border); color: var(--text); border-radius: 10px;
+              padding: 9px 13px; font-size: 13px; cursor: pointer; }
+  .ghostbtn:hover { border-color: var(--accent); }
+  .err { display: none; background: rgba(248,113,113,.1); border: 1px solid rgba(248,113,113,.35);
+         color: var(--err); border-radius: 10px; padding: 10px 13px; font-size: 13.5px; margin-top: 14px; }
+  #success { display: none; }
+  .uid { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.7rem; font-weight: 700;
+         letter-spacing: 1px; text-align: center; background: var(--bg); border: 1px dashed var(--accent);
+         border-radius: 12px; padding: 16px 10px; margin: 14px 0; color: #7db8ff; word-break: break-all; }
+  .steps { margin: 18px 0; padding-left: 0; list-style: none; counter-reset: s; }
+  .steps li { position: relative; counter-increment: s; padding: 8px 0 8px 38px; font-size: 14px; }
+  .steps li::before { content: counter(s); position: absolute; left: 0; top: 8px; width: 26px; height: 26px;
+                      border-radius: 50%; background: rgba(27,124,247,.16); color: #7db8ff; font-weight: 700;
+                      display: flex; align-items: center; justify-content: center; font-size: 13px; }
+  .snippet { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+             font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--muted);
+             white-space: pre-wrap; word-break: break-all; }
+  .copied { color: var(--ok); font-size: 12.5px; margin-left: 8px; opacity: 0; transition: opacity .2s; }
+  .copied.show { opacity: 1; }
+  a.tglink { display: block; text-align: center; background: #2AABEE; color: #fff; border-radius: 12px;
+             padding: 13px; font-weight: 700; text-decoration: none; margin-top: 14px; font-size: 15px; }
+  .fine { color: var(--muted); font-size: 12.5px; margin-top: 16px; text-align: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <img class="logo" src="/brand/wordmark-white.png" alt="Standby">
+
+  <div id="formview">
+    <h1>Create your business inbox</h1>
+    <p class="sub">Register once — your customers' chats land in your Telegram.</p>
+    <div class="card">
+      <form id="regform" novalidate>
+        <label for="bname">Business name</label>
+        <input id="bname" type="text" maxlength="80" placeholder="Rahim Store" autocomplete="organization">
+        <label>Business logo <span style="opacity:.7">(shown to customers and in Telegram)</span></label>
+        <div class="logo-row">
+          <img id="logoprev" class="logo-prev" alt="" src="/brand/icon.png">
+          <div>
+            <input type="file" id="logofile" accept="image/png,image/jpeg,image/webp" style="display:none">
+            <button type="button" class="ghostbtn" id="pick">Choose logo…</button>
+            <button type="button" class="ghostbtn" id="clearlogo" style="display:none;margin-left:6px">Remove</button>
+            <div class="hint">PNG / JPG / WebP — resized automatically</div>
+          </div>
+        </div>
+        <label for="email">Email <span style="opacity:.7">(optional)</span></label>
+        <input id="email" type="email" placeholder="you@business.com" autocomplete="email">
+        <label for="phone">Phone <span style="opacity:.7">(optional)</span></label>
+        <input id="phone" type="text" placeholder="+880 17xx-xxxxxx" autocomplete="tel">
+        <label for="pw">Dashboard password</label>
+        <input id="pw" type="password" placeholder="At least 8 characters" autocomplete="new-password">
+        <label for="pw2">Confirm password</label>
+        <input id="pw2" type="password" autocomplete="new-password">
+        <div class="err" id="err"></div>
+        <button class="primary" id="submit" type="submit">Create my business</button>
+        <p class="fine">One Telegram account manages one business on the free plan.</p>
+      </form>
+    </div>
+  </div>
+
+  <div id="success">
+    <h1>✅ Your business is registered</h1>
+    <p class="sub">This is your user ID — keep it safe, you'll use it in Telegram and the dashboard.</p>
+    <div class="uid" id="uid">sb-…</div>
+    <div style="text-align:center"><button class="ghostbtn" id="copyuid">Copy user ID</button><span class="copied" id="copied">copied</span></div>
+    <ol class="steps">
+      <li><b>Open our bot in Telegram</b> and send your user ID (copied above). Press Start if asked — the bot confirms with your logo.</li>
+      <li><b>Paste one line of code</b> on your website (below) — that's the chat button.</li>
+      <li><b>Reply under any notification</b> in Telegram — your answer reaches that exact visitor instantly.</li>
+      <li>The <b>📊 Open dashboard</b> button in the bot (and its ☰ menu) opens your Mini App — sign in with this user ID + your password.</li>
+    </ol>
+    <a class="tglink" id="tglink" href="#" target="_blank" rel="noopener">Open @standbyimbot in Telegram</a>
+    <label style="margin-top:18px">Your website snippet</label>
+    <div class="snippet" id="snippet"></div>
+    <div style="text-align:center;margin-top:10px"><button class="ghostbtn" id="copysnip">Copy snippet</button></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var form = document.getElementById('regform');
+  var errBox = document.getElementById('err');
+  var logoFile = document.getElementById('logofile');
+  var logoPrev = document.getElementById('logoprev');
+  var pick = document.getElementById('pick');
+  var clearBtn = document.getElementById('clearlogo');
+  var logoData = null;
+  var BOT = 'standbyimbot';
+
+  pick.addEventListener('click', function () { logoFile.click(); });
+  clearBtn.addEventListener('click', function () {
+    logoData = null; logoPrev.src = '/brand/icon.png'; clearBtn.style.display = 'none'; logoFile.value = '';
+  });
+
+  // Client-side resize to ≤192px, JPEG q0.85 — keeps the stored data URL small.
+  logoFile.addEventListener('change', function () {
+    var f = logoFile.files && logoFile.files[0];
+    if (!f) return;
+    if (!/^image\/(png|jpeg|webp)$/.test(f.type)) { showErr('Logo must be PNG, JPG or WebP'); return; }
+    var img = new Image();
+    img.onload = function () {
+      var max = 192;
+      var scale = Math.min(1, max / Math.max(img.width, img.height));
+      var w = Math.max(1, Math.round(img.width * scale));
+      var h = Math.max(1, Math.round(img.height * scale));
+      var c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      c.getContext('2d').drawImage(img, 0, 0, w, h);
+      var data = c.toDataURL('image/jpeg', 0.85);
+      if (data.length > 90000) { showErr('Logo still too large after resize — try a simpler image'); return; }
+      logoData = data;
+      logoPrev.src = data;
+      clearBtn.style.display = '';
+      hideErr();
+    };
+    img.onerror = function () { showErr('Could not read that image'); };
+    img.src = URL.createObjectURL(f);
+  });
+
+  function showErr(m) { errBox.textContent = m; errBox.style.display = 'block'; }
+  function hideErr() { errBox.style.display = 'none'; }
+
+  form.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    hideErr();
+    var name = document.getElementById('bname').value.trim();
+    var email = document.getElementById('email').value.trim();
+    var phone = document.getElementById('phone').value.trim();
+    var pw = document.getElementById('pw').value;
+    var pw2 = document.getElementById('pw2').value;
+    if (name.length < 2) return showErr('Business name must be at least 2 characters');
+    if (pw.length < 8) return showErr('Password must be at least 8 characters');
+    if (pw !== pw2) return showErr('Passwords do not match');
+
+    var btn = document.getElementById('submit');
+    btn.disabled = true; btn.textContent = 'Creating…';
+    fetch('/api/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        business_name: name,
+        logo: logoData,
+        email: email || null,
+        phone: phone || null,
+        password: pw,
+      }),
+    })
+      .then(function (r) { return r.json().then(function (b) { return { status: r.status, body: b }; }); })
+      .then(function (r) {
+        btn.disabled = false; btn.textContent = 'Create my business';
+        if (!r.body || !r.body.ok) {
+          showErr((r.body && r.body.error && r.body.error.message) || 'Registration failed — try again');
+          return;
+        }
+        document.getElementById('uid').textContent = r.body.user_id;
+        document.getElementById('snippet').textContent = r.body.snippet;
+        document.getElementById('tglink').href = 'https://t.me/' + BOT;
+        document.getElementById('formview').style.display = 'none';
+        document.getElementById('success').style.display = 'block';
+        window.scrollTo(0, 0);
+      })
+      .catch(function () {
+        btn.disabled = false; btn.textContent = 'Create my business';
+        showErr('Network error — try again');
+      });
+  });
+
+  function flash(el) { el.classList.add('show'); setTimeout(function () { el.classList.remove('show'); }, 1400); }
+  document.getElementById('copyuid').addEventListener('click', function () {
+    navigator.clipboard.writeText(document.getElementById('uid').textContent).then(function () {
+      flash(document.getElementById('copied'));
+    });
+  });
+  document.getElementById('copysnip').addEventListener('click', function () {
+    navigator.clipboard.writeText(document.getElementById('snippet').textContent);
+  });
+})();
+</script>
+</body>
+</html>

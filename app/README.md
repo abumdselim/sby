@@ -25,25 +25,44 @@ app/
     lib/                     types, crypto (AES-GCM envelope, HMAC), telegram client,
                              outbox math, ratelimit contracts, sanitize
     handlers/
-      telegramWebhook.ts     verify → dedupe → /start claim | reply router (R1)
-      chatApi.ts             visitor bootstrap/send/poll (idempotent, cookie sessions)
+      telegramWebhook.ts     verify → dedupe → /start claim | account auth | reply router (R1)
+      chatApi.ts             visitor bootstrap/send/poll (idempotent, cookie sessions, lead details)
+      accountsApi.ts         hosted flow: register, business logo, Mini App password login
+      accountsApi.ts         hosted flow: register, business logo, Mini App password login
       wsUpgrade.ts           WebSocket upgrade → SessionRoom DO
-      adminApi.ts            dashboard API: magic-link auth, wizard, sites, customers
+      adminApi.ts            dashboard API: magic-link + password sessions, wizard, sites, customers, report
       scheduled.ts           cron: outbox drain, stats rollup, dedupe prune
       health.ts              GET /api/health
     do/
       sessionRoom.ts         SessionRoom DO (hibernating WS, event log, rate windows)
       ipGuard.ts             IpGuard DO (per-IP sliding window)
-  migrations/                0001 schema · 0002 webhook+outbox · 0003 admin · 0004 login · 0005 shared bot · 0006 write-diet
+  migrations/                0001 schema · 0002 webhook+outbox · 0003 admin · 0004 login · 0005 shared bot · 0006 write-diet · 0007 accounts
   public/
+    register/                hosted-flow signup (business name, logo, password)
+    mini/                    Telegram Mini App dashboard (password gate)
     widget.js                embed loader (one script tag)
-    widget/                  iframe chat app (vanilla JS)
+    widget/                  iframe chat app (vanilla JS, optional lead details)
     admin/                   dashboard SPA (hash routing, vanilla JS)
     index.html               landing · 404.html
-  tests/                     vitest suite, in-Workers runtime (37 tests incl. the load test)
-  WORKLOG.md                 phase-by-phase build log (P0–P7 + passes 2–3)
+  tests/                     vitest suite, in-Workers runtime (52 tests incl. the load test)
+  WORKLOG.md                 phase-by-phase build log (P0–P7 + passes 2–4)
   docs/                      getting-started · self-hosting · customizing · telegram-best-practices · api · troubleshooting · launch-runbook
 ```
+
+## The hosted flow (register → user ID → Mini App)
+
+The default path for owners on this deployment:
+
+1. **Register** at `/register/` — business name, logo (auto-resized, stored in D1), optional contact, and a password. The account + its site (shared-bot) are created at once and a **user ID** (`sb-…`) is issued.
+2. **Authenticate in the bot** — send the user ID to @standbyimbot (bare message or `/start sb-…`). The binding writes `accounts.telegram_user_id/chat_id` and `sites.owner_chat_id` atomically; the bot replies with the branded welcome (logo photo + **📊 Open dashboard** button) and installs the Mini App as the chat's ☰ menu button.
+3. **Mini App** (`/mini/`) — password gate (`POST /api/mini/login` verifies PBKDF2 and issues the SAME signed admin session the magic link uses), then chat counts, chat history + reply, daily reports, and every visitor's name/email/phone.
+
+Rules:
+
+- **One Telegram account ↔ one business on the free plan** (enforced in the auth path); `plan='premium'` lifts it — multiple businesses per Telegram account; team answering is the premium roadmap item.
+- A user ID already bound to another chat can never be re-bound (anti-hijack, same rule as site claims).
+- Abuse guards: registration 3/hour/IP, Mini App logins 5/10min/IP, passwords PBKDF2-SHA256 (100k iterations) — never stored or logged in plaintext.
+- Visitors can volunteer name/email/phone in the widget ("＋ Contact details") — stored on the visitor row, shown in dashboards and transcripts.
 
 ## The one invariant (R1)
 
@@ -128,9 +147,11 @@ Dashboard settings (site → Configure): `greeting`, `accent_color`, `position` 
 
 ## Owner quickstart (after deploy)
 
-1. Dashboard → sign in with your `@handle` → magic link lands in Telegram (press Start on the bot once first).
-2. New site → **leave the token field empty** (our bot serves you) → Continue.
-3. Open the deep link, press Start in Telegram — the site is now claimed for your chat.
-4. Configure greeting/color/position/offline hours → copy the embed snippet onto your site.
-5. Visitor messages arrive as Telegram cards; **reply under a card** and the answer reaches that exact visitor (live via WebSocket, else on next poll).
-6. (Optional) want replies from your own branded bot? Re-add the site with a BotFather token instead.
+1. Open `/register/` → business name, logo, password → you get your user ID (`sb-…`).
+2. Open the bot in Telegram (button on the confirmation page), send the user ID — the bot welcomes you with your logo and a **📊 Open dashboard** button.
+3. Paste the snippet from the confirmation page onto your site.
+4. Visitor messages arrive as Telegram cards; **reply under a card** and the answer reaches that exact visitor (live via WebSocket, else on next poll).
+5. The 📊 button (or the bot's ☰ menu) opens your Mini App dashboard — sign in with the user ID + password: chat counts, history, reports, customer details.
+6. Alternative (still works): dashboard at `/admin/` — sign in with your `@handle` via magic link; the wizard supports an optional BotFather token for a branded own bot.
+
+**Lost your user ID?** It's in the bot's welcome message (open @standbyimbot), and in the site dashboard under your site.

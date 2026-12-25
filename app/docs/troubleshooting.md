@@ -40,6 +40,15 @@ Telegram paces bots at 1 message/second per chat; Standby queues sends behind th
 **How do I move off Standby (or export everything)?**
 Nothing is locked in. Your data is three tables (`visitors`, `sessions`, `chat_messages`) in your own D1: `npx wrangler d1 execute standby-db --remote --command "SELECT * FROM chat_messages" --json`. CSV export from the dashboard covers customers. Then: delete the snippet, dashboard-delete each site (drops webhooks + cascades data), and if you're done with the deployment: `wrangler delete`, `wrangler d1 delete standby-db`, `wrangler kv namespace delete`, plus `deleteWebhook` on the bot if you brought your own.
 
+**The Mini App says "wrong user ID or password".**
+User IDs are lowercase (`sb-…`) — copy, don't retype. Five wrong attempts from one network = 10-minute cooldown. Password reset isn't self-serve yet: contact the operator (they can trigger a re-registration under the same business name).
+
+**I lost my user ID.**
+Open the bot — your user ID is in the welcome message it sent when you connected. The site dashboard lists it under your site too.
+
+**"One Telegram account manages one business on the free plan."**
+That's the free-plan rule: one Telegram account ↔ one business. To run a second business from the same Telegram (or add team members), you need the premium plan — contact the operator. A different Telegram account can register its own business for free anytime.
+
 **I want a fresh start.**
 Dashboard → site → Delete. This removes the webhook, then cascades: config, sessions, messages, visitors, outbox rows. Sites can be re-added immediately.
 

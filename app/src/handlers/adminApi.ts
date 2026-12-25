@@ -25,7 +25,9 @@ const BOT_TOKEN_RE = /^[0-9]+:[A-Za-z0-9_-]{30,}$/;
 
 // ---- auth ----
 
-async function issueAdminCookie(env: Env, tgUserId: number): Promise<string> {
+/** Signed admin-session cookie for a telegram_user_id (7 days). Shared by
+ *  the magic-link consume path and the Mini App password login. */
+export async function issueAdminCookie(env: Env, tgUserId: number): Promise<string> {
   const until = Date.now() + SESSION_DAYS * 24 * 3600 * 1000;
   const payload = `${tgUserId}.${until}`;
   const sig = await hmacHex(env.MASTER_SECRET, `admin:${payload}`);
@@ -490,6 +492,31 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
     const stub = env.SESSION_ROOM.get(env.SESSION_ROOM.idFromName(sess.id)) as unknown as OwnerPusher;
     await stub.pushOwnerMessage(text, id, null).catch(() => undefined);
     return jsonOk({ message_id: id });
+  }
+
+  // GET /admin/api/report?site_id=&days=14 — daily rollup + live totals
+  // (Mini App report view + dashboard; days capped 7…90)
+  if (head === 'report' && method === 'GET') {
+    const site = await requireOwnedSite(request, env, url.searchParams.get('site_id') ?? '');
+    const days = Math.min(90, Math.max(7, Number(url.searchParams.get('days') ?? 14) || 14));
+    const since = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+    const daily = await env.DB.prepare(
+      `SELECT day, inbound, outbound, replies FROM message_stats WHERE site_id = ? AND day >= ? ORDER BY day ASC`,
+    )
+      .bind(site.id, since)
+      .all<{ day: string; inbound: number; outbound: number; replies: number }>();
+    const day0 = `${nowIso().slice(0, 10)}T00:00:00`;
+    const totals = await env.DB.prepare(
+      `SELECT
+        (SELECT COUNT(*) FROM sessions WHERE site_id = ?) AS total_chats,
+        (SELECT COUNT(*) FROM chat_messages WHERE site_id = ?) AS total_messages,
+        (SELECT COUNT(*) FROM chat_messages WHERE site_id = ? AND role = 'owner') AS total_replies,
+        (SELECT COUNT(*) FROM visitors WHERE site_id = ?) AS total_customers,
+        (SELECT COUNT(*) FROM chat_messages WHERE site_id = ? AND created_at >= ?) AS messages_today`,
+    )
+      .bind(site.id, site.id, site.id, site.id, site.id, day0)
+      .first<{ total_chats: number; total_messages: number; total_replies: number; total_customers: number; messages_today: number }>();
+    return jsonOk({ daily: daily.results, totals: totals ?? { total_chats: 0, total_messages: 0, total_replies: 0, total_customers: 0, messages_today: 0 } });
   }
 
   return jsonOk({ fallback: true, path });

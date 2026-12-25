@@ -2,19 +2,20 @@
 
 You will be live in about a minute. No Telegram bot to create, no token to paste.
 
-## 1. Sign in
+## 1. Register your business
 
-Open the dashboard and enter your Telegram `@handle`. Standby sends you a
-sign-in link in Telegram — press **Start** on the bot when it first talks to
-you (one-time, required so it's allowed to DM you), then the link opens your
-dashboard.
+Open **Create account** on the site (`/register/`). Enter your business
+name, upload your logo, set a password — you'll get your **user ID**
+(looks like `sb-k7m2xq9vz`). Keep it: it connects Telegram and signs you
+into the dashboard.
 
-## 2. Add your site
+## 2. Connect Telegram
 
-Dashboard → **New site** → paste your domain → leave the token field
-**empty** (that's the default: our bot serves you) → Continue. Copy the
-setup link, open it in Telegram, press **Start**. Your site now says
-**connected** — every visitor message lands in that chat.
+Open the bot from the confirmation page (or t.me/standbyimbot) and **send
+your user ID**. The bot replies with your logo and a welcome — your
+business is now connected, and the **📊 Open dashboard** button (plus the
+chat's ☰ menu) opens your Mini App. Sign in there with the user ID and
+your password.
 
 ## 3. Put the widget on your site
 

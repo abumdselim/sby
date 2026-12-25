@@ -37,6 +37,16 @@
   .chip { border: 1px solid var(--accent); color: var(--accent); background: transparent; border-radius: 999px;
           font-size: 12px; padding: 6px 12px; cursor: pointer; transition: background var(--dur-hover); }
   .chip:hover { background: rgba(27,124,247,.14); }
+  #lead { border-top: 1px solid var(--border); background: var(--card); }
+  #leadtoggle { display: block; width: 100%; text-align: left; background: none; border: 0; color: var(--muted);
+                font-size: 12.5px; padding: 9px 14px; cursor: pointer; }
+  #leadtoggle.saved { color: #4ade80; }
+  #leadform { display: flex; gap: 6px; padding: 0 12px 10px; }
+  #leadform input { flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--bg);
+                    color: var(--text); font-size: 12.5px; padding: 7px 9px; outline: none; }
+  #leadform input:focus { border-color: var(--accent); }
+  #leadform button { border: 0; border-radius: 8px; background: var(--accent); color: #fff; font-size: 12px;
+                     padding: 7px 12px; cursor: pointer; }
   .composer { display: flex; gap: 8px; padding: 10px 12px; padding-bottom: max(10px, env(safe-area-inset-bottom));
               border-top: 1px solid var(--border); background: var(--card); }
   .composer input { flex: 1; border: 1px solid var(--border); border-radius: 999px; padding: 10px 14px; font-size: 14px;
@@ -64,6 +74,15 @@
   <div class="chips" id="chips" hidden></div>
   <div id="messages" aria-live="polite" role="log"></div>
   <div id="reconnecting" role="status">Reconnecting…</div>
+  <div id="lead">
+    <button id="leadtoggle" type="button" hidden>＋ Contact details (optional — so they can reach you back)</button>
+    <form id="leadform" hidden>
+      <input id="lead-name" placeholder="Name" maxlength="60" autocomplete="name">
+      <input id="lead-email" placeholder="Email" maxlength="120" autocomplete="email" inputmode="email">
+      <input id="lead-phone" placeholder="Phone" maxlength="24" autocomplete="tel" inputmode="tel">
+      <button type="submit" id="leadsave">Save</button>
+    </form>
+  </div>
   <form class="composer" id="composer">
     <input id="text" maxlength="2000" placeholder="Type a message…" aria-label="Message" autocomplete="off">
     <input type="text" name="website" id="website" tabindex="-1" autocomplete="off"

@@ -114,6 +114,24 @@ One-line-per-task build log so nothing from the prompt series gets missed or don
 - ✅ P7 — the actual launch prompt (the worklog's "P7 — Deploy" was deployment, not the launch plan): `docs/launch-runbook.md` — paste-ready channel assets (PH listing + maker comment + 5 screenshot captions; 3 HN titles + technical first comment; 3 Reddit subs with 200-word bodies; 5 Telegram group archetypes + 120-word permission DM; GitHub topics/preview/3 seeded Discussions), Mon–Sun timeline at 13.5 h ≤ 14 h with per-day success signals, metrics dashboard where every funnel step and all 4 tripwires name their exact D1 query, and the 5-message first-user support script with the every-conversation-is-a-docs-PR rule.
 - ✅ **Result: 37/37 tests green** (31 + 6 load tests), typecheck clean, deployed, live smoke green.
 
+## Pass 4 — hosted multi-tenant service: register → user ID → bot auth → Mini App (2026-12-25)
+
+Product direction: every owner registers on the site, gets a user ID, authenticates inside the shared bot, and manages everything from a Telegram Mini App. The shared bot (@standbyimbot) is the single front door for all businesses.
+
+- ✅ Migration `0007_accounts.sql`: `accounts` (user_id `sb-…` UNIQUE, business_name, logo data-URL, email/phone, PBKDF2 password_hash, plan free/premium, telegram binding, site FK) + `accounts_tg_user` index; `visitors.email/phone` for the widget lead form. Free-plan rule (1 Telegram ↔ 1 business) enforced in the auth handler, not the schema, so premium can lift it.
+- ✅ `POST /api/register` (public, IpGuard 3/hour/IP): business name + logo (data URL ≤96 KB, client-resized) + password → account + shared site + config + user ID issued atomically; snippet returned. Validation for name/password/logo/email/phone (A1, A1b, A11).
+- ✅ `GET /api/logo/:userId` serves the stored logo with content-type + cache headers — used by Telegram `sendPhoto` and available to widgets (A2).
+- ✅ Bot authentication in the shared webhook: a bare message or `/start <user_id>` binds `accounts.telegram_user_id/chat_id` + `sites.owner_chat_id` + `admin_users` in one atomic batch, then sends the branded welcome — logo photo, caption with the user ID, and the **📊 Open dashboard** `web_app` inline button — and installs the Mini App as the chat's ☰ menu via `setChatMenuButton` (A3). Idempotent re-auth re-sends the welcome.
+- ✅ Anti-hijack + plan rules in the same path: a bound user ID can never be re-bound by a second chat (A4); on the free plan one Telegram account cannot bind a second business — premium accounts can (A5, A6). Bare `/start` welcome rewritten to point at `/register/`.
+- ✅ Mini App: `POST /api/mini/login` (PBKDF2 verify, 5/10min/IP, generic wrong-id/wrong-password error — no oracle) issues the SAME signed admin session the magic link uses, so every owner-scoped `/admin/api/*` endpoint works unchanged; unbound accounts get a 403 with a clear next step (A7, A7b, A7c, A7d). `public/mini/` — a compact, dark, mobile-first Mini App: password gate, home stats, chat history with transcript + reply (same fan-out path as Telegram replies), customer cards with name/email/phone, and a 14-day report view.
+- ✅ `GET /admin/api/report?site_id=&days=`: daily `message_stats` rollup + live totals (chats, messages, replies, customers, today) — owner-scoped, cross-owner 404 (A9).
+- ✅ Registration page `public/register/`: business name, logo upload with client-side canvas resize (≤192 px, JPEG q0.85, ≤90 KB), optional email/phone, password + confirm; success view shows the user ID (copy button), bot deep link, and the snippet. Landing hero now points at `/register/` with the new 3-step flow; footer links account/dashboard.
+- ✅ Widget lead form: "＋ Contact details (optional)" collapsible name/email/phone above the composer — sent with `/api/chat`, stored on the visitor row at session birth and updated on change; shown in the Mini App transcripts and customer cards (A8).
+- ✅ Passwords: PBKDF2-SHA256, 100k iterations, 16-byte salt, constant-time verify (A10). Never logged; hashes never leave the DB.
+- ✅ **Result: 52/52 tests green** (37 + 15 account tests), typecheck clean, deployed, live smoke green.
+
 ## Deferred (not promised by any prompt)
 
 - Dashboard pending-outbox visibility — rows are inspectable via D1 today
+- Team answering (multiple chats per business) — premium-gated in the plan field; the R1 anchor (unique per chat) makes multi-chat routing a real redesign, deliberately deferred
+- Self-serve password reset / premium self-purchase — operator-assisted for now (documented in troubleshooting)

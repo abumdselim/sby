@@ -6,6 +6,24 @@ All bodies are JSON; every response carries `ok: true` or
 No API keys exist by design — visitors are identified by signed cookies and
 owners by a signed session cookie.
 
+## Hosted-service accounts
+
+### `POST /api/register`
+Create a business account + its site. Body: `{business_name, logo?, email?, phone?, password}` — logo is a data URL (≤96 KB, client resizes). Rate-limited 3/hour/IP.
+```json
+{ "ok": true, "user_id": "sb-k7m2xq9vz", "site_id": "…", "site_key": "…",
+  "snippet": "<script>window.STANDBY=…</script>…", "next_step": "Send sb-… to @standbyimbot" }
+```
+
+### `GET /api/logo/:userId`
+The business logo image (public; Telegram sendPhoto and the widget both use it). `404` when the account has none.
+
+### `POST /api/mini/login`
+Mini App sign-in: `{user_id, password}` (PBKDF2-verified, 5/10min/IP). Issues the same signed `standby_admin` cookie as the magic link — every `/admin/api/*` endpoint then works unchanged. Requires the account to be Telegram-bound (send the user ID to the bot first).
+```json
+{ "ok": true, "site_id": "…", "business_name": "Rahim Store", "user_id": "sb-…", "plan": "free" }
+```
+
 ## Visitor API (used by the widget)
 
 ### `GET /api/chat/bootstrap?site_key=KEY`
@@ -18,7 +36,7 @@ created lazily on first send.
 ```
 
 ### `POST /api/chat`
-Send a visitor message. Idempotent by `client_message_id` (same id → same row, no duplicate).
+Send a visitor message. Idempotent by `client_message_id`; optional `name`/`email`/`phone` lead details are stored on the visitor row (same id → same row, no duplicate).
 ```json
 { "site_key": "KEY", "session_id": "…", "client_message_id": "uuid",
   "name": "optional", "text": "hello", "page_url": "https://…" }
@@ -61,6 +79,8 @@ returns 404, not 403 (no existence leaks).
 | Route | Purpose |
 |---|---|
 | `POST /admin/api/login` `{handle}` | sends magic link (3/10 min per network) |
+| `POST /api/mini/login` `{user_id, password}` | Mini App password sign-in → same session |
+| `GET /admin/api/report?site_id=&days=14` | daily rollup + live totals (chats, messages, replies, customers, today) |
 | `GET /admin/auth?token=…` | consumes link, sets cookie, redirects |
 | `GET /admin/api/session` / `POST /admin/api/logout` | who am I / sign out |
 | `POST /admin/api/sites` `{domain, token?}` | create site (empty token = shared bot) |

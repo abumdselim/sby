@@ -27,6 +27,8 @@ interface ChatPostBody {
   name?: string;
   text?: string;
   page_url?: string;
+  email?: string; // optional lead details (shown in dashboard/Mini App)
+  phone?: string;
   website?: string; // honeypot — any value = bot
 }
 
@@ -103,6 +105,12 @@ export async function handleChatPost(request: Request, env: Env): Promise<Respon
   const text = sanitizeText(body.text);
   if (!text || text.length > CLIENT_TEXT_CAP + 1500) throw new ApiError(400, 'bad_request', 'bad text');
 
+  // Optional lead details — validated loosely, stored with the visitor.
+  const email = body.email ? body.email.trim().slice(0, 120) : null;
+  if (email && !/^[^\s@]{1,64}@[^\s@]{1,64}\.[^\s@]{2,}$/.test(email)) throw new ApiError(400, 'bad_request', 'bad email');
+  const phone = body.phone ? body.phone.trim().slice(0, 24) : null;
+  if (phone && !/^[+0-9 ()-]{5,24}$/.test(phone)) throw new ApiError(400, 'bad_request', 'bad phone');
+
   // Session: from signed cookie (preferred), else the client-sent session id
   // (the cookie will be set on this response so later requests upgrade to the
   // signed path — the client-sent id is only accepted once, at session birth).
@@ -156,7 +164,7 @@ export async function handleChatPost(request: Request, env: Env): Promise<Respon
     .first<{ c: number }>();
   if ((usedToday?.c ?? 0) >= quota) {
     // soft-fail: normal 200, message stored, but no Telegram notification
-    await insertVisitorMessage(env, site, cfg, { sessionId, text, clientMessageId: body.client_message_id ?? null, name: body.name ?? null, pageUrl: body.page_url ?? null, notify: false });
+    await insertVisitorMessage(env, site, cfg, { sessionId, text, clientMessageId: body.client_message_id ?? null, name: body.name ?? null, email, phone, pageUrl: body.page_url ?? null, notify: false });
     return jsonOk({ delivered: false, soft_fail: true });
   }
 
@@ -165,6 +173,8 @@ export async function handleChatPost(request: Request, env: Env): Promise<Respon
     text,
     clientMessageId: body.client_message_id ?? null,
     name: body.name ?? null,
+    email,
+    phone,
     pageUrl: body.page_url ?? null,
     notify: true,
   });
@@ -187,6 +197,8 @@ interface InsertArgs {
   text: string;
   clientMessageId: string | null;
   name: string | null;
+  email: string | null;
+  phone: string | null;
   pageUrl: string | null;
   notify: boolean;
 }
@@ -212,17 +224,23 @@ async function insertVisitorMessage(
   if (!sess) {
     stmts.push(
       env.DB.prepare(
-        `INSERT INTO visitors (id, site_id, display_name, first_seen, last_active)
-         VALUES (?, ?, ?, ?, ?)`,
-      ).bind(visitorId, site.id, args.name, now, now),
+        `INSERT INTO visitors (id, site_id, display_name, email, phone, first_seen, last_active)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(visitorId, site.id, args.name, args.email, args.phone, now, now),
       env.DB.prepare(
         `INSERT INTO sessions (id, site_id, visitor_id, page_url, last_message_at, created_at)
          VALUES (?, ?, ?, ?, ?, ?)`,
       ).bind(args.sessionId, site.id, visitorId, args.pageUrl, now, now),
     );
-  } else if (args.name) {
+  } else if (args.name || args.email || args.phone) {
+    // Lead details a visitor volunteers later land on the same visitor row.
+    const sets: string[] = ['last_active = ?'];
+    const vals: unknown[] = [now];
+    if (args.name) { sets.push('display_name = ?'); vals.push(args.name); }
+    if (args.email) { sets.push('email = ?'); vals.push(args.email); }
+    if (args.phone) { sets.push('phone = ?'); vals.push(args.phone); }
     stmts.push(
-      env.DB.prepare(`UPDATE visitors SET display_name = ?, last_active = ? WHERE id = ?`).bind(args.name, now, sess.visitor_id),
+      env.DB.prepare(`UPDATE visitors SET ${sets.join(', ')} WHERE id = ?`).bind(...vals, sess.visitor_id),
     );
   }
 
