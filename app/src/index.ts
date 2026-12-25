@@ -1,0 +1,84 @@
+// Standby — the Worker entrypoint: routing by pathname, four groups.
+//   /api/*       visitor API + webhook + ws + health
+//   /admin/*     owner dashboard API (SPA assets under /admin served via ASSETS)
+//   everything else → ASSETS (widget.js, iframe app, dashboard SPA, 404-page)
+
+import type { Env } from './lib/types';
+import { errToResponse, jsonErr } from './lib/types';
+import { handleTelegramWebhook } from './handlers/telegramWebhook';
+import { handleBootstrap, handleChatPost, handlePoll } from './handlers/chatApi';
+import { handleWsUpgrade } from './handlers/wsUpgrade';
+import { handleAdmin } from './handlers/adminApi';
+import { handleHealth } from './handlers/health';
+import { runScheduledTick } from './handlers/scheduled';
+import { SessionRoom } from './do/sessionRoom';
+import { IpGuard } from './do/ipGuard';
+
+export { SessionRoom, IpGuard };
+
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const started = Date.now();
+    const url = new URL(request.url);
+    const path = url.pathname;
+
+    try {
+      // Group D — webhook (before generic /api matching)
+      const hookMatch = /^\/api\/telegram-webhook\/([A-Za-z0-9_-]{1,64})$/.exec(path);
+      if (hookMatch && request.method === 'POST') {
+        const res = await handleTelegramWebhook(request, env, hookMatch[1]!);
+        logLine(path, null, started, res.status);
+        return res;
+      }
+
+      // Group B — visitor API
+      if (path === '/api/health' && request.method === 'GET') {
+        const res = await handleHealth(env);
+        logLine(path, null, started, res.status);
+        return res;
+      }
+      if (path === '/api/chat/bootstrap' && request.method === 'GET') {
+        const res = await handleBootstrap(request, env);
+        logLine(path, null, started, res.status);
+        return res;
+      }
+      if (path === '/api/chat' && request.method === 'POST') {
+        const res = await handleChatPost(request, env);
+        logLine(path, null, started, res.status);
+        return res;
+      }
+      if (path === '/api/chat/poll' && request.method === 'GET') {
+        const res = await handlePoll(request, env);
+        logLine(path, null, started, res.status);
+        return res;
+      }
+      if (path === '/api/ws' && request.method === 'GET') {
+        const res = await handleWsUpgrade(request, env);
+        logLine(path, null, started, res.status);
+        return res;
+      }
+
+      // Group C — owner dashboard API
+      if (path === '/admin/auth' || path.startsWith('/admin/api/')) {
+        const res = await handleAdmin(request, env, path);
+        logLine(path, null, started, res.status);
+        return res;
+      }
+
+      // Group A — static assets (widget.js, /widget/index.html, dashboard SPA)
+      return env.ASSETS.fetch(request);
+    } catch (e) {
+      const res = errToResponse(e);
+      logLine(path, null, started, res.status);
+      return res;
+    }
+  },
+
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(runScheduledTick(env));
+  },
+};
+
+function logLine(route: string, siteId: string | null, started: number, status: number): void {
+  console.log(JSON.stringify({ route, site_id: siteId, ms: Date.now() - started, status }));
+}

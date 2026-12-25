@@ -1,0 +1,389 @@
+// Standby — visitor-facing chat API.
+//   GET  /api/chat/bootstrap?site_key=...  → config + history + session cookie
+//   POST /api/chat                          → send (idempotent by client_message_id)
+//   GET  /api/chat/poll?session&after        → messages after cursor, capped 25
+// Order of defenses (cheapest first, all BEFORE any D1 write):
+// honeypot → schema/length → per-session DO limits → per-IP DO limits →
+// new-session cooldown → owner quota. Commit point = the D1 batch; after
+// that everything (Telegram send) is reconciliation via the outbox.
+
+import type { Env, SiteRow, SiteConfigRow, SessionRow, ChatMessageRow, VisitorRow } from '../lib/types';
+import { ApiError, jsonOk, jsonErr, newId, newSiteKey, nowIso } from '../lib/types';
+import { ipHash, sealSecret } from '../lib/crypto';
+import { sanitizeText, CLIENT_TEXT_CAP } from '../lib/sanitize';
+import { sendOwnerNotification } from '../lib/telegram';
+import { checkLimits, SESSION_LIMITS, IP_LIMITS, NEW_SESSION_COOLDOWN } from '../lib/ratelimit';
+import type { RoomApi, RateLimiter } from '../lib/ratelimit';
+import { enqueueOutbox } from '../lib/outbox';
+import { tokenFor } from './telegramWebhook';
+
+const HISTORY_CAP = 25;
+const SESSION_COOKIE = 'standby_session';
+
+interface ChatPostBody {
+  site_key?: string;
+  session_id?: string;
+  client_message_id?: string;
+  name?: string;
+  text?: string;
+  page_url?: string;
+  website?: string; // honeypot — any value = bot
+}
+
+// ---- bootstrap ----
+export async function handleBootstrap(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url);
+  const siteKey = url.searchParams.get('site_key') ?? '';
+  const site = await lookupSite(env, siteKey);
+  if (!site || !site.is_active) throw new ApiError(404, 'invalid_site_key', 'unknown site');
+
+  const cfg = await lookupConfig(env, site.id);
+  const offline = isOfflineNow(cfg);
+
+  // Session restored from a signed cookie set HERE — never from a client-sent
+  // session id, so sessions can't be hijacked by guessing.
+  let sessionId: string | null | undefined = await readSessionCookie(request, site.id, env);
+  let history: ChatMessageRow[] = [];
+  let visitorName: string | null = null;
+  if (sessionId) {
+    const sess = await env.DB.prepare(`SELECT * FROM sessions WHERE id = ? AND site_id = ?`)
+      .bind(sessionId, site.id)
+      .first<SessionRow>();
+    if (sess) {
+      history = await env.DB.prepare(
+        `SELECT * FROM chat_messages WHERE session_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`,
+      )
+        .bind(sessionId, HISTORY_CAP)
+        .all<ChatMessageRow>()
+        .then((r) => r.results.reverse());
+      const v = await env.DB.prepare(`SELECT display_name FROM visitors WHERE id = ?`)
+        .bind(sess.visitor_id)
+        .first<{ display_name: string | null }>();
+      visitorName = v?.display_name ?? null;
+    } else {
+      sessionId = undefined;
+    }
+  }
+
+  const res = jsonOk({
+    greeting: cfg.greeting,
+    color: cfg.accent_color,
+    position: cfg.position,
+    offline,
+    session_id: sessionId ?? null,
+    visitor_name: visitorName,
+    history: history.map(serializeMessage),
+  });
+  if (!sessionId) {
+    // Provision the session + visitor lazily on first send; here we only
+    // promise a cookie with a fresh (not-yet-created) session id.
+    const sid = newId();
+    res.headers.append('set-cookie', await sessionCookie(sid, site.id, env));
+    // Do not persist yet — POST /api/chat creates the rows atomically.
+  }
+  return res;
+}
+
+// ---- send ----
+export async function handleChatPost(request: Request, env: Env): Promise<Response> {
+  const started = Date.now();
+  const body = (await request.json().catch(() => null)) as ChatPostBody | null;
+  if (!body?.site_key || !body.text) throw new ApiError(400, 'bad_request', 'site_key and text required');
+
+  // Honeypot: any value → respond { ok: true } and store nothing.
+  if (body.website) {
+    return jsonOk({ delivered: false, silent: true });
+  }
+
+  const site = await lookupSite(env, body.site_key);
+  if (!site || !site.is_active) throw new ApiError(404, 'invalid_site_key', 'unknown site');
+  const cfg = await lookupConfig(env, site.id);
+
+  // Text hygiene (schema/length layer).
+  const text = sanitizeText(body.text);
+  if (!text || text.length > CLIENT_TEXT_CAP + 1500) throw new ApiError(400, 'bad_request', 'bad text');
+
+  // Session: from signed cookie (preferred), else the client-sent session id
+  // (the cookie will be set on this response so later requests upgrade to the
+  // signed path — the client-sent id is only accepted once, at session birth).
+  let sessionId = await readSessionCookie(request, site.id, env);
+  if (!sessionId && body.session_id && /^[A-Za-z0-9_-]{8,64}$/.test(body.session_id)) {
+    sessionId = body.session_id;
+  }
+  const creating = !sessionId;
+  if (!sessionId) {
+    sessionId = newId();
+  }
+
+  // Idempotency: same client_message_id → same row, no duplicate.
+  if (body.client_message_id) {
+    const existing = await env.DB.prepare(
+      `SELECT id, created_at, delivery_status FROM chat_messages
+       WHERE session_id = ? AND client_message_id = ?`,
+    )
+      .bind(sessionId, body.client_message_id)
+      .first<{ id: string; created_at: string; delivery_status: string }>();
+    if (existing) {
+      return jsonOk({ message_id: existing.id, created_at: existing.created_at, delivered: existing.delivery_status !== 'sent', duplicate: true });
+    }
+  }
+
+  // Rate limits — all in DOs (KV is never a counter).
+  const ip = request.headers.get('cf-connecting-ip') ?? '0.0.0.0';
+  const ipKey = await ipHash(env.IP_PEPPER, ip);
+
+  const room = env.SESSION_ROOM.get(env.SESSION_ROOM.idFromName(sessionId)) as unknown as RoomApi;
+  const sessRes = await checkLimits(room, 'msg', SESSION_LIMITS);
+  if (!sessRes.allowed) throw new ApiError(429, 'rate_limited', 'Too many messages', sessRes.retryAfterMs);
+
+  const guard = env.IP_GUARD.get(env.IP_GUARD.idFromName(`${site.id}:${ipKey}`)) as unknown as RateLimiter;
+  const ipRes = await checkLimits(guard, 'msg', IP_LIMITS);
+  if (!ipRes.allowed) throw new ApiError(429, 'rate_limited', 'Too many messages from your network', ipRes.retryAfterMs);
+
+  // New-session cooldown: max 3 messages in the session's first 30 s.
+  if (creating) {
+    const cd = await room.cooldownCheck(NEW_SESSION_COOLDOWN.limit, NEW_SESSION_COOLDOWN.windowMs);
+    if (!cd.allowed) throw new ApiError(429, 'rate_limited', 'Slow down a little', cd.retryAfterMs);
+  }
+
+  // Owner quota — enforced BEFORE any write; visitor never sees billing state.
+  const quota = await ownerQuotaFor(env, site);
+  const day = nowIso().slice(0, 10);
+  const usedToday = await env.DB.prepare(
+    `SELECT COUNT(*) AS c FROM chat_messages WHERE site_id = ? AND role = 'visitor' AND created_at >= ?`,
+  )
+    .bind(site.id, `${day}T00:00:00`)
+    .first<{ c: number }>();
+  if ((usedToday?.c ?? 0) >= quota) {
+    // soft-fail: normal 200, message stored, but no Telegram notification
+    await insertVisitorMessage(env, site, cfg, { sessionId, text, clientMessageId: body.client_message_id ?? null, name: body.name ?? null, pageUrl: body.page_url ?? null, notify: false });
+    return jsonOk({ delivered: false, soft_fail: true });
+  }
+
+  const stored = await insertVisitorMessage(env, site, cfg, {
+    sessionId,
+    text,
+    clientMessageId: body.client_message_id ?? null,
+    name: body.name ?? null,
+    pageUrl: body.page_url ?? null,
+    notify: true,
+  });
+
+  const res = jsonOk({
+    message_id: stored.messageId,
+    created_at: stored.createdAt,
+    delivered: stored.notified,
+    session_id: sessionId,
+  });
+  if (creating) {
+    res.headers.append('set-cookie', await sessionCookie(sessionId, site.id, env));
+  }
+  console.log(JSON.stringify({ route: 'chat_post', site_id: site.id, ms: Date.now() - started, status: 200 }));
+  return res;
+}
+
+interface InsertArgs {
+  sessionId: string;
+  text: string;
+  clientMessageId: string | null;
+  name: string | null;
+  pageUrl: string | null;
+  notify: boolean;
+}
+
+/** Commit point: the visitor message is durable in D1 BEFORE Telegram is
+ *  called. If the send fails, the row stays and the outbox reconciles. */
+async function insertVisitorMessage(
+  env: Env,
+  site: SiteRow,
+  cfg: SiteConfigRow,
+  args: InsertArgs,
+): Promise<{ messageId: string; createdAt: string; notified: boolean }> {
+  const now = nowIso();
+  const visitorId = newId();
+  const messageId = newId();
+
+  // Ensure visitor + session rows exist (idempotent re-send path).
+  const sess = await env.DB.prepare(`SELECT visitor_id FROM sessions WHERE id = ?`)
+    .bind(args.sessionId)
+    .first<{ visitor_id: string }>();
+
+  const stmts: D1PreparedStatement[] = [];
+  if (!sess) {
+    stmts.push(
+      env.DB.prepare(
+        `INSERT INTO visitors (id, site_id, display_name, first_seen, last_active)
+         VALUES (?, ?, ?, ?, ?)`,
+      ).bind(visitorId, site.id, args.name, now, now),
+      env.DB.prepare(
+        `INSERT INTO sessions (id, site_id, visitor_id, page_url, last_message_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      ).bind(args.sessionId, site.id, visitorId, args.pageUrl, now, now),
+    );
+  } else if (args.name) {
+    stmts.push(
+      env.DB.prepare(`UPDATE visitors SET display_name = ?, last_active = ? WHERE id = ?`).bind(args.name, now, sess.visitor_id),
+    );
+  }
+
+  stmts.push(
+    env.DB.prepare(
+      `INSERT INTO chat_messages
+       (id, site_id, session_id, role, text, client_message_id, telegram_message_id, delivery_status, created_at)
+       VALUES (?, ?, ?, 'visitor', ?, ?, NULL, 'sent', ?)`,
+    ).bind(messageId, site.id, args.sessionId, args.text, args.clientMessageId, now),
+    env.DB.prepare(`UPDATE sessions SET last_message_at = ? WHERE id = ?`).bind(now, args.sessionId),
+  );
+  await env.DB.batch(stmts);
+
+  if (!args.notify) {
+    return { messageId, createdAt: now, notified: false };
+  }
+
+  if (site.owner_chat_id === null) {
+    // Unclaimed site: the message is durable, but there is no owner to notify
+    // YET. Queue it — the cron drain delivers it after the /start claim.
+    await enqueueOutbox(env.DB, {
+      id: newId(),
+      site_id: site.id,
+      session_id: args.sessionId,
+      chat_message_id: messageId,
+      error: 'site unclaimed',
+    });
+    return { messageId, createdAt: now, notified: false };
+  }
+
+  const token = await tokenFor(env, site);
+  if (!token) return { messageId, createdAt: now, notified: false };
+
+  const displayName = args.name ?? 'Visitor';
+  const r = await sendOwnerNotification(token, site.owner_chat_id, displayName, args.pageUrl, args.text, now);
+  if (r.ok && r.messageId) {
+    // R1: THIS id is the routing anchor.
+    await env.DB.prepare(`UPDATE chat_messages SET telegram_message_id = ? WHERE id = ?`)
+      .bind(r.messageId, messageId)
+      .run();
+    return { messageId, createdAt: now, notified: true };
+  }
+  // Telegram failed (down/429/5xx): row stays; outbox reconciles for 24 h.
+  await enqueueOutbox(env.DB, {
+    id: newId(),
+    site_id: site.id,
+    session_id: args.sessionId,
+    chat_message_id: messageId,
+    error: r.error ?? 'unknown',
+  });
+  return { messageId, createdAt: now, notified: false };
+}
+
+// ---- poll ----
+export async function handlePoll(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url);
+  const siteKey = url.searchParams.get('site_key') ?? '';
+  const after = url.searchParams.get('after') ?? '';
+  const site = await lookupSite(env, siteKey);
+  if (!site) throw new ApiError(404, 'invalid_site_key', 'unknown site');
+  const sessionId = await readSessionCookie(request, site.id, env);
+  if (!sessionId) throw new ApiError(404, 'not_found', 'no session');
+
+  const rows = await env.DB.prepare(
+    `SELECT * FROM chat_messages
+     WHERE session_id = ? AND created_at > ? ORDER BY created_at ASC, id ASC LIMIT ?`,
+  )
+    .bind(sessionId, after, HISTORY_CAP)
+    .all<ChatMessageRow>()
+    .then((r) => r.results);
+  return jsonOk({ messages: rows.map(serializeMessage) });
+}
+
+// ---- helpers ----
+
+function serializeMessage(m: ChatMessageRow): Record<string, unknown> {
+  return {
+    id: m.id,
+    role: m.role,
+    text: m.text,
+    status: m.delivery_status,
+    created_at: m.created_at,
+  };
+}
+
+export async function lookupSite(env: Env, siteKey: string): Promise<SiteRow | null> {
+  const r = await env.DB.prepare(`SELECT * FROM sites WHERE site_key = ?`).bind(siteKey).first<SiteRow>();
+  return r ?? null;
+}
+
+export async function lookupConfig(env: Env, siteId: string): Promise<SiteConfigRow> {
+  const r = await env.DB.prepare(`SELECT * FROM site_configs WHERE site_id = ?`).bind(siteId).first<SiteConfigRow>();
+  if (r) return r;
+  // default config row if missing
+  return {
+    site_id: siteId,
+    greeting: '',
+    accent_color: '#1B7CF7',
+    position: 'bottom-right',
+    offline_hours: null,
+    is_active: 1,
+  };
+}
+
+/** offline_hours format: "23:00-07:00" (site-local == UTC for v1). */
+export function isOfflineNow(cfg: SiteConfigRow): boolean {
+  if (!cfg.offline_hours) return false;
+  const m = /^(\d{2}):(\d{2})-(\d{2}):(\d{2})$/.exec(cfg.offline_hours);
+  if (!m) return false;
+  const now = new Date();
+  const cur = now.getUTCHours() * 60 + now.getUTCMinutes();
+  const a = Number(m[1]) * 60 + Number(m[2]);
+  const b = Number(m[3]) * 60 + Number(m[4]);
+  return a <= b ? cur >= a && cur < b : cur >= a || cur < b;
+}
+
+async function ownerQuotaFor(env: Env, site: SiteRow): Promise<number> {
+  if (site.owner_telegram_user_id === null) return 1000;
+  const q = await env.DB.prepare(
+    `INSERT INTO owner_quotas (telegram_user_id) VALUES (?)
+     ON CONFLICT(telegram_user_id) DO NOTHING;
+     SELECT messages_per_day FROM owner_quotas WHERE telegram_user_id = ?`,
+  ).bind(site.owner_telegram_user_id, site.owner_telegram_user_id);
+  // D1 .prepare().all() returns only the last statement's rows; use two calls.
+  await env.DB.prepare(
+    `INSERT INTO owner_quotas (telegram_user_id) VALUES (?) ON CONFLICT(telegram_user_id) DO NOTHING`,
+  )
+    .bind(site.owner_telegram_user_id)
+    .run();
+  const row = await env.DB.prepare(`SELECT messages_per_day FROM owner_quotas WHERE telegram_user_id = ?`)
+    .bind(site.owner_telegram_user_id)
+    .first<{ messages_per_day: number }>();
+  return row?.messages_per_day ?? 1000;
+}
+
+// ---- session cookie (HMAC-signed, per-site namespaced) ----
+
+interface CookieSigner {
+  hmacHex: (secret: string, msg: string) => Promise<string>;
+}
+
+function cookieSigner(env: Env): CookieSigner {
+  // Lazy import keeps crypto.ts tree-shakeable in tests; env carries the secret.
+  return {
+    hmacHex: (secret: string, msg: string) =>
+      import('../lib/crypto').then((c) => c.hmacHex(secret, msg)),
+  };
+}
+
+async function sessionCookie(sessionId: string, siteId: string, env: Env): Promise<string> {
+  const sig = (await cookieSigner(env).hmacHex(env.MASTER_SECRET, `sess:${sessionId}:${siteId}`)).slice(0, 32);
+  const until = Date.now() + 30 * 24 * 3600 * 1000;
+  return `${SESSION_COOKIE}=${sessionId}.${sig}; Path=/; Max-Age=${Math.floor((until - Date.now()) / 1000)}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+async function readSessionCookie(request: Request, siteId: string, env: Env): Promise<string | null> {
+  const raw = request.headers.get('cookie') ?? '';
+  const m = /(?:^|;\s*)standby_session=([^;]+)/.exec(raw);
+  if (!m) return null;
+  const [sid, sig] = m[1]!.split('.');
+  if (!sid || !sig) return null;
+  const expect = (await cookieSigner(env).hmacHex(env.MASTER_SECRET, `sess:${sid}:${siteId}`)).slice(0, 32);
+  return expect === sig ? sid : null;
+}

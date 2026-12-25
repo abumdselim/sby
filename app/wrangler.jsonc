@@ -1,0 +1,60 @@
+// Standby — one Worker, four storage bindings, static assets.
+// Free-tier contract: no paid bindings, no Queues, no R2, no Service Bindings.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "standby-core",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    // Matched assets are served WITHOUT invoking the Worker by default, so
+    // every dynamic route must be listed here explicitly (404-page only
+    // applies to unmatched asset requests).
+    "run_worker_first": ["/api/*", "/admin/*"]
+  },
+  // Non-secret vars: the public host this deployment serves (used for
+  // webhook URLs and embed snippets). Secrets (MASTER_SECRET, IP_PEPPER,
+  // AUTH_BOT_TOKEN) are set with `wrangler secret put`, never here.
+  "vars": {
+    "WORKER_HOST": "https://try.standby.im"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "standby-db",
+      "database_id": "54d24bcc-f768-4bf5-a73d-5594dccb3956",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "CACHE",
+      "id": "460f5ea10f5240c5923c9835faaaf4c5"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "SESSION_ROOM",
+        "class_name": "SessionRoom"
+      },
+      {
+        "name": "IP_GUARD",
+        "class_name": "IpGuard"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["SessionRoom", "IpGuard"]
+    }
+  ],
+  // P5: the outbox drain — one cron trigger (free plan allows five; we use
+  // one). 1,440 invocations/day against the 100k/day request budget.
+  "triggers": {
+    "crons": ["*/1 * * * *"]
+  }
+}

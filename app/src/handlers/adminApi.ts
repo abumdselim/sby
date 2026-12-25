@@ -1,0 +1,471 @@
+// Standby — the owner dashboard API (/admin/api/*) and magic-link auth.
+//
+// TWO-BOT TOPOLOGY: the AUTH BOT (env.AUTH_BOT_TOKEN, deployment-level)
+// exists ONLY to deliver dashboard magic links, so a brand-new owner with
+// NO site bot connected can always sign in. Site bots carry customer chats
+// and are never mixed with auth traffic.
+//
+// Ownership is derived from the signed session cookie → telegram_user_id →
+// sites. A site_id from the client is NEVER trusted, only verified against
+// ownership (requireOwnedSite). Cross-owner access returns 404, not 403 —
+// don't reveal existence.
+
+import type { Env, SiteRow, SiteConfigRow, ChatMessageRow, SessionRow, VisitorRow } from '../lib/types';
+import { ApiError, jsonOk, newId, newSiteKey, nowIso } from '../lib/types';
+import { hmacHex, sealSecret, openSecret, redactToken, timingSafeEqual, ipHash } from '../lib/crypto';
+import { callBotApi, setWebhookWithSecret, getBotUsername, deleteWebhook } from '../lib/telegram';
+import { checkLimits } from '../lib/ratelimit';
+import type { RateLimiter, OwnerPusher } from '../lib/ratelimit';
+import { lookupConfig } from './chatApi';
+
+const ADMIN_COOKIE = 'standby_admin';
+const SESSION_DAYS = 7;
+const HANDLE_RE = /^@[a-zA-Z][a-zA-Z0-9_]{4,30}$/;
+const BOT_TOKEN_RE = /^[0-9]+:[A-Za-z0-9_-]{30,}$/;
+
+// ---- auth ----
+
+async function issueAdminCookie(env: Env, tgUserId: number): Promise<string> {
+  const until = Date.now() + SESSION_DAYS * 24 * 3600 * 1000;
+  const payload = `${tgUserId}.${until}`;
+  const sig = await hmacHex(env.MASTER_SECRET, `admin:${payload}`);
+  return `${ADMIN_COOKIE}=${encodeURIComponent(payload + '.' + sig)}; Path=/; Max-Age=${SESSION_DAYS * 24 * 3600}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+export async function readAdminSession(request: Request, env: Env): Promise<number | null> {
+  const raw = request.headers.get('cookie') ?? '';
+  const m = /(?:^|;\s*)standby_admin=([^;]+)/.exec(raw);
+  if (!m) return null;
+  const decoded = decodeURIComponent(m[1]!);
+  const parts = decoded.split('.');
+  if (parts.length !== 3) return null;
+  const tgUserId = Number(parts[0]);
+  const until = Number(parts[1]);
+  const sig = parts[2]!;
+  if (!tgUserId || !until || until < Date.now()) return null;
+  const expect = await hmacHex(env.MASTER_SECRET, `admin:${tgUserId}.${until}`);
+  if (!(await timingSafeEqual(sig, expect))) return null;
+  return tgUserId;
+}
+
+async function requireAdmin(request: Request, env: Env): Promise<number> {
+  const id = await readAdminSession(request, env);
+  if (id === null) throw new ApiError(401, 'unauthorized', 'sign in required');
+  return id;
+}
+
+/** Ownership derived from the session — never from a client-supplied site_id. */
+async function requireOwnedSite(request: Request, env: Env, siteId: string): Promise<SiteRow> {
+  const tgUserId = await requireAdmin(request, env);
+  const site = await env.DB.prepare(
+    `SELECT s.*, au.telegram_user_id AS owner_tg FROM sites s
+     JOIN admin_users au ON au.telegram_user_id = s.owner_telegram_user_id
+     WHERE s.id = ? AND au.telegram_user_id = ?`,
+  )
+    .bind(siteId, tgUserId)
+    .first<SiteRow & { owner_tg: number }>();
+  if (!site) throw new ApiError(404, 'not_found', 'no such site'); // 404, not 403
+  return site;
+}
+
+// ---- route table ----
+
+export async function handleAdmin(request: Request, env: Env, path: string): Promise<Response> {
+  const url = new URL(request.url);
+  const method = request.method;
+  const parts = path.replace(/^\/admin\/api\/?/, '').split('/').filter(Boolean);
+  const head = parts[0] ?? '';
+
+  // POST /admin/api/login {handle}
+  if (head === 'login' && method === 'POST') {
+    const body = (await request.json().catch(() => null)) as { handle?: string } | null;
+    const handle = body?.handle ?? '';
+    if (!HANDLE_RE.test(handle)) throw new ApiError(400, 'bad_request', 'handle must look like @user');
+
+    // Per-IP brute-force protection: IpGuard DO, 3 attempts / 10 min.
+    const ip = request.headers.get('cf-connecting-ip') ?? '0.0.0.0';
+    const ipKey = await ipHash(env.IP_PEPPER, ip);
+    const guard = env.IP_GUARD.get(env.IP_GUARD.idFromName(`login:${ipKey}`)) as unknown as RateLimiter;
+    const rl = await checkLimits(guard, 'login', [{ limit: 3, windowMs: 10 * 60_000 }]);
+    if (!rl.allowed) throw new ApiError(429, 'rate_limited', 'Too many attempts; wait 10 minutes', rl.retryAfterMs);
+
+    const token = Array.from(crypto.getRandomValues(new Uint8Array(24)), (x) => x.toString(16).padStart(2, '0')).join('');
+    const expires = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+
+    // Resolve the handle to a numeric telegram_user_id. Bots cannot DM a
+    // private chat by @handle — only by numeric id, and only if the user has
+    // pressed Start on the bot. admin_users holds ids captured at /start.
+    const bare = handle.replace(/^@/, '');
+    const known = await env.DB.prepare(
+      `SELECT telegram_user_id FROM admin_users WHERE lower(handle) = lower(?)`,
+    )
+      .bind(bare)
+      .first<{ telegram_user_id: number }>();
+    if (!known) {
+      return jsonOk({
+        sent: false,
+        reason: 'open telegram, press Start on the bot, then try again',
+      });
+    }
+    const tgUserId = known.telegram_user_id;
+
+    await env.DB.prepare(
+      `INSERT INTO login_tokens (token, telegram_handle, telegram_user_id, expires_at) VALUES (?, ?, ?, ?)`,
+    )
+      .bind(token, bare, tgUserId, expires)
+      .run();
+
+    const link = `https://${url.host}/admin/auth?token=${token}`;
+    const dm = await callBotApi('sendMessage', env.AUTH_BOT_TOKEN, {
+      chat_id: tgUserId,
+      text: `Sign in to Standby:\n${link}\nThis link works once and expires in 15 minutes.`,
+    });
+    if (!dm.ok) {
+      // The auth bot can only DM people who started it — say so, plainly.
+      return jsonOk({ sent: false, reason: 'open telegram, press Start on the auth bot, then try again' });
+    }
+    return jsonOk({ sent: true });
+  }
+
+  // GET /admin/auth?token=...  (magic-link consume; not under /admin/api but adjacent)
+  if (path === '/admin/auth' && method === 'GET') {
+    const token = url.searchParams.get('token') ?? '';
+    const row = await env.DB.prepare(
+      `SELECT * FROM login_tokens WHERE token = ? AND used_at IS NULL AND expires_at > ?`,
+    )
+      .bind(token, nowIso())
+      .first<{ token: string; telegram_handle: string; telegram_user_id: number | null }>();
+    if (!row) throw new ApiError(404, 'not_found', 'link expired or used');
+
+    // The numeric id was resolved at login time (captured from /start).
+    const tgUserId = row.telegram_user_id;
+    if (!tgUserId) throw new ApiError(400, 'bad_request', 'no identity on this link; log in again');
+
+    // Mark used + backfill admin_users in one atomic batch.
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO admin_users (telegram_user_id, handle, created_at) VALUES (?, ?, ?)
+         ON CONFLICT(telegram_user_id) DO UPDATE SET handle = excluded.handle`,
+      ).bind(tgUserId, row.telegram_handle, nowIso()),
+      env.DB.prepare(`UPDATE login_tokens SET used_at = ? WHERE token = ?`).bind(nowIso(), token),
+    ]);
+
+    const res = Response.redirect(`https://${url.host}/admin/#/sites`, 302);
+    const headers = new Headers(res.headers);
+    headers.append('set-cookie', await issueAdminCookie(env, tgUserId));
+    return new Response(null, { status: 302, headers });
+  }
+
+  // GET /admin/api/session
+  if (head === 'session' && method === 'GET') {
+    const id = await readAdminSession(request, env);
+    if (id === null) return jsonOk({ signed_in: false });
+    const u = await env.DB.prepare(`SELECT handle FROM admin_users WHERE telegram_user_id = ?`)
+      .bind(id)
+      .first<{ handle: string }>();
+    return jsonOk({ signed_in: true, handle: u?.handle ?? null });
+  }
+
+  // POST /admin/api/logout
+  if (head === 'logout' && method === 'POST') {
+    const res = jsonOk({ ok: true });
+    res.headers.append('set-cookie', `${ADMIN_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`);
+    return res;
+  }
+
+  // ---- everything below requires the admin session ----
+
+  // POST /admin/api/sites {bot_token} — wizard step a
+  if (head === 'sites' && method === 'POST') {
+    const tgUserId = await requireAdmin(request, env);
+    const body = (await request.json().catch(() => null)) as { bot_token?: string } | null;
+    const botToken = body?.bot_token ?? '';
+    if (!BOT_TOKEN_RE.test(botToken)) throw new ApiError(400, 'bad_request', 'token format is 123456789:AAAA…');
+
+    // quota: max_sites default 3
+    await env.DB.prepare(
+      `INSERT INTO owner_quotas (telegram_user_id) VALUES (?) ON CONFLICT(telegram_user_id) DO NOTHING`,
+    )
+      .bind(tgUserId)
+      .run();
+    const quota = await env.DB.prepare(`SELECT max_sites FROM owner_quotas WHERE telegram_user_id = ?`)
+      .bind(tgUserId)
+      .first<{ max_sites: number }>();
+    const count = await env.DB.prepare(
+      `SELECT COUNT(*) AS c FROM sites WHERE owner_telegram_user_id = ?`,
+    )
+      .bind(tgUserId)
+      .first<{ c: number }>();
+    if ((count?.c ?? 0) >= (quota?.max_sites ?? 3)) {
+      throw new ApiError(403, 'quota_exceeded', 'site limit reached');
+    }
+
+    const username = await getBotUsername(botToken);
+    if (!username) throw new ApiError(400, 'bad_request', 'Telegram rejected that token');
+
+    const id = newId();
+    const siteKey = newSiteKey();
+    const envelope = await sealSecret(env.MASTER_SECRET, botToken);
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO sites (id, owner_telegram_user_id, site_key, telegram_bot_token, is_active, created_at)
+         VALUES (?, NULL, ?, ?, 1, ?)`,
+      ).bind(id, siteKey, envelope, nowIso()),
+      env.DB.prepare(
+        `INSERT INTO site_configs (site_id) VALUES (?)`,
+      ).bind(id),
+    ]);
+    return jsonOk({ site_id: id, site_key: siteKey, bot: `@${username}`, token_preview: redactToken(botToken) });
+  }
+
+  // POST /admin/api/sites/:id/verify-webhook — wizard step b
+  if (head === 'sites' && parts[1] && parts[2] === 'verify-webhook' && method === 'POST') {
+    const site = await requireOwnedSite(request, env, parts[1]!);
+    const token = await openSecret(env.MASTER_SECRET, site.telegram_bot_token!);
+    const secret = Array.from(crypto.getRandomValues(new Uint8Array(24)), (x) => x.toString(16).padStart(2, '0')).join('');
+    const startToken = (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, '').slice(0, 26);
+    const host = env.WORKER_HOST ?? new URL(request.url).origin;
+    const r = await setWebhookWithSecret(token, host, site.site_key, secret);
+    if (!r.ok) throw new ApiError(400, 'bad_request', r.description ?? 'setWebhook failed');
+    await env.DB.prepare(
+      `UPDATE sites SET webhook_secret = ?, start_token = ?, start_token_expires_at = ? WHERE id = ?`,
+    )
+      .bind(secret, startToken, new Date(Date.now() + 15 * 60 * 1000).toISOString(), site.id)
+      .run();
+    const username = await getBotUsername(token);
+    return jsonOk({
+      start_token: startToken,
+      deep_link: `https://t.me/${username}?start=${startToken}`,
+      bot: username ? `@${username}` : null,
+    });
+  }
+
+  // PATCH /admin/api/sites/:id/config — wizard step c + customizer
+  if (head === 'sites' && parts[1] && parts[2] === 'config' && method === 'PATCH') {
+    const site = await requireOwnedSite(request, env, parts[1]!);
+    const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!body) throw new ApiError(400, 'bad_request', 'bad body');
+    const cur = await lookupConfig(env, site.id);
+    const greeting = typeof body.greeting === 'string' ? body.greeting.slice(0, 200) : cur.greeting;
+    const accent = typeof body.accent_color === 'string' && /^#[0-9A-Fa-f]{6}$/.test(body.accent_color) ? body.accent_color : cur.accent_color;
+    const position = body.position === 'bottom-left' || body.position === 'bottom-right' ? body.position : cur.position;
+    const offline = typeof body.offline_hours === 'string' && /^\d{2}:\d{2}-\d{2}:\d{2}$/.test(body.offline_hours) ? body.offline_hours : body.offline_hours === null ? null : cur.offline_hours;
+    const isActive = typeof body.is_active === 'boolean' ? (body.is_active ? 1 : 0) : site.is_active;
+    const domain = typeof body.domain === 'string' ? body.domain.slice(0, 200) : site.domain;
+
+    await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE site_configs SET greeting = ?, accent_color = ?, position = ?, offline_hours = ?, is_active = ? WHERE site_id = ?`,
+      ).bind(greeting, accent, position, offline, isActive, site.id),
+      env.DB.prepare(`UPDATE sites SET domain = ?, is_active = ? WHERE id = ?`).bind(domain, isActive, site.id),
+    ]);
+    return jsonOk({ site_key: site.site_key, snippet: snippetFor(site.site_key, host(env, request)) });
+  }
+
+  // GET /admin/api/wizard/status?site=...
+  if (head === 'wizard' && parts[1] === 'status' && method === 'GET') {
+    const site = await requireOwnedSite(request, env, url.searchParams.get('site') ?? '');
+    return jsonOk({
+      claimed: site.owner_chat_id !== null,
+      bot: site.owner_chat_id !== null ? 'connected' : 'waiting',
+      snippet: site.owner_chat_id !== null ? snippetFor(site.site_key, host(env, request)) : null,
+    });
+  }
+
+  // GET /admin/api/sites — list
+  if (head === 'sites' && !parts[1] && method === 'GET') {
+    const tgUserId = await requireAdmin(request, env);
+    const rows = await env.DB.prepare(
+      `SELECT id, site_key, domain, is_active, created_at, owner_chat_id,
+        (SELECT COUNT(*) FROM chat_messages m WHERE m.site_id = sites.id AND m.created_at >= datetime('now', '-7 day')) AS week_count
+       FROM sites WHERE owner_telegram_user_id = ? ORDER BY created_at DESC`,
+    )
+      .bind(tgUserId)
+      .all();
+    return jsonOk({ sites: rows.results });
+  }
+
+  // PATCH /admin/api/sites/:id/toggle — active toggle
+  if (head === 'sites' && parts[1] && parts[2] === 'toggle' && method === 'PATCH') {
+    const site = await requireOwnedSite(request, env, parts[1]!);
+    const next = site.is_active ? 0 : 1;
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE sites SET is_active = ? WHERE id = ?`).bind(next, site.id),
+      env.DB.prepare(`UPDATE site_configs SET is_active = ? WHERE site_id = ?`).bind(next, site.id),
+    ]);
+    return jsonOk({ is_active: next });
+  }
+
+  // POST /admin/api/sites/:id/reset-connection — rotate webhook_secret + re-register
+  if (head === 'sites' && parts[1] && parts[2] === 'reset-connection' && method === 'POST') {
+    const site = await requireOwnedSite(request, env, parts[1]!);
+    const token = await openSecret(env.MASTER_SECRET, site.telegram_bot_token!);
+    const secret = Array.from(crypto.getRandomValues(new Uint8Array(24)), (x) => x.toString(16).padStart(2, '0')).join('');
+    const r = await setWebhookWithSecret(token, host(env, request), site.site_key, secret);
+    if (!r.ok) throw new ApiError(400, 'bad_request', r.description ?? 'setWebhook failed');
+    await env.DB.prepare(`UPDATE sites SET webhook_secret = ? WHERE id = ?`).bind(secret, site.id).run();
+    return jsonOk({ reset: true });
+  }
+
+  // DELETE /admin/api/sites/:id — full clean removal
+  if (head === 'sites' && parts[1] && method === 'DELETE') {
+    const site = await requireOwnedSite(request, env, parts[1]!);
+    const token = await openSecret(env.MASTER_SECRET, site.telegram_bot_token!);
+    await deleteWebhook(token).catch(() => undefined);
+    await env.DB.prepare(`DELETE FROM sites WHERE id = ?`).bind(site.id).run(); // cascades
+    return jsonOk({ deleted: true });
+  }
+
+  // GET /admin/api/customers?site_id&q=&page=
+  if (head === 'customers' && !parts[1] && method === 'GET') {
+    const tgUserId = await requireAdmin(request, env);
+    const siteId = url.searchParams.get('site_id') ?? '';
+    await requireOwnedSite(request, env, siteId);
+    const q = `%${(url.searchParams.get('q') ?? '').replace(/[%_]/g, '')}%`;
+    const page = Math.max(1, Number(url.searchParams.get('page') ?? 1));
+    const limit = 20;
+    const rows = await env.DB.prepare(
+      `SELECT v.id, v.display_name, v.first_seen, v.last_active,
+        (SELECT COUNT(*) FROM chat_messages m JOIN sessions s ON s.id = m.session_id
+          WHERE s.visitor_id = v.id) AS total_messages,
+        (SELECT s2.page_url FROM sessions s2 WHERE s2.visitor_id = v.id
+          ORDER BY s2.last_message_at DESC LIMIT 1) AS last_page
+       FROM visitors v
+       WHERE v.site_id = ? AND (? = '%%' OR v.display_name LIKE ?)
+       ORDER BY v.last_active DESC LIMIT ? OFFSET ?`,
+    )
+      .bind(siteId, q, q, limit, (page - 1) * limit)
+      .all();
+    const total = await env.DB.prepare(
+      `SELECT COUNT(*) AS c FROM visitors v WHERE v.site_id = ? AND (? = '%%' OR v.display_name LIKE ?)`,
+    )
+      .bind(siteId, q, q)
+      .first<{ c: number }>();
+    return jsonOk({ customers: rows.results, total: total?.c ?? 0, page });
+  }
+
+  // GET /admin/api/customers.csv?site_id — streamed, server-paged at 2,000 rows
+  if (head === 'customers.csv' && method === 'GET') {
+    const siteId = url.searchParams.get('site_id') ?? '';
+    await requireOwnedSite(request, env, siteId);
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller: ReadableStreamDefaultController<Uint8Array>) {
+        controller.enqueue(encoder.encode('id,display_name,first_seen,last_active,total_messages\n'));
+        let offset = 0;
+        for (;;) {
+          const rows = await env.DB.prepare(
+            `SELECT v.id, COALESCE(v.display_name, '') AS display_name, v.first_seen, v.last_active,
+              (SELECT COUNT(*) FROM chat_messages m JOIN sessions s ON s.id = m.session_id
+                WHERE s.visitor_id = v.id) AS total_messages
+             FROM visitors v WHERE v.site_id = ? ORDER BY v.last_active DESC LIMIT 2000 OFFSET ?`,
+          )
+            .bind(siteId, offset)
+            .all();
+          for (const r of rows.results) {
+            const rr = r as Record<string, unknown>;
+            const line = [rr.id, rr.display_name, rr.first_seen, rr.last_active, rr.total_messages]
+              .map((f) => `"${String(f ?? '').replace(/"/g, '""')}"`)
+              .join(',');
+            controller.enqueue(encoder.encode(line + '\n'));
+          }
+          if (rows.results.length < 2000) break;
+          offset += 2000;
+        }
+        controller.close();
+      },
+    });
+    return new Response(stream, {
+      headers: {
+        'content-type': 'text/csv; charset=utf-8',
+        'content-disposition': `attachment; filename="standby-customers.csv"`,
+      },
+    });
+  }
+
+  // GET /admin/api/customers/:id/sessions
+  if (head === 'customers' && parts[1] && parts[2] === 'sessions' && method === 'GET') {
+    await requireAdmin(request, env);
+    const visitor = await env.DB.prepare(`SELECT site_id FROM visitors WHERE id = ?`)
+      .bind(parts[1]!)
+      .first<{ site_id: string }>();
+    if (!visitor) throw new ApiError(404, 'not_found', 'no such visitor');
+    await requireOwnedSite(request, env, visitor.site_id);
+    const rows = await env.DB.prepare(
+      `SELECT * FROM sessions WHERE visitor_id = ? ORDER BY created_at DESC LIMIT 100`,
+    )
+      .bind(parts[1]!)
+      .all();
+    return jsonOk({ sessions: rows.results });
+  }
+
+  // GET /admin/api/sessions?site_id&page= — conversation list
+  if (head === 'sessions' && !parts[1] && method === 'GET') {
+    const siteId = url.searchParams.get('site_id') ?? '';
+    await requireOwnedSite(request, env, siteId);
+    const page = Math.max(1, Number(url.searchParams.get('page') ?? 1));
+    const rows = await env.DB.prepare(
+      `SELECT s.*, COALESCE(v.display_name, 'Visitor') AS visitor_name,
+        (SELECT COUNT(*) FROM chat_messages m WHERE m.session_id = s.id) AS message_count,
+        (SELECT MAX(created_at) FROM chat_messages m WHERE m.session_id = s.id) AS last_activity
+       FROM sessions s JOIN visitors v ON v.id = s.visitor_id
+       WHERE s.site_id = ? ORDER BY last_activity DESC LIMIT 20 OFFSET ?`,
+    )
+      .bind(siteId, (page - 1) * 20)
+      .all();
+    return jsonOk({ sessions: rows.results, page });
+  }
+
+  // GET /admin/api/sessions/:id/messages
+  if (head === 'sessions' && parts[1] && parts[2] === 'messages' && method === 'GET') {
+    await requireAdmin(request, env);
+    const sess = await env.DB.prepare(`SELECT * FROM sessions WHERE id = ?`)
+      .bind(parts[1]!)
+      .first<SessionRow>();
+    if (!sess) throw new ApiError(404, 'not_found', 'no such session');
+    await requireOwnedSite(request, env, sess.site_id);
+    const rows = await env.DB.prepare(
+      `SELECT * FROM chat_messages WHERE session_id = ? ORDER BY created_at ASC, id ASC LIMIT 500`,
+    )
+      .bind(sess.id)
+      .all<ChatMessageRow>();
+    const v = await env.DB.prepare(`SELECT * FROM visitors WHERE id = ?`).bind(sess.visitor_id).first<VisitorRow>();
+    return jsonOk({ messages: rows.results, session: sess, visitor: v });
+  }
+
+  // POST /admin/api/sessions/:id/reply — dashboard reply (first-class)
+  if (head === 'sessions' && parts[1] && parts[2] === 'reply' && method === 'POST') {
+    await requireAdmin(request, env);
+    const sess = await env.DB.prepare(`SELECT * FROM sessions WHERE id = ?`)
+      .bind(parts[1]!)
+      .first<SessionRow>();
+    if (!sess) throw new ApiError(404, 'not_found', 'no such session');
+    const site = await requireOwnedSite(request, env, sess.site_id);
+    const body = (await request.json().catch(() => null)) as { text?: string } | null;
+    const text = (body?.text ?? '').trim();
+    if (!text) throw new ApiError(400, 'bad_request', 'text required');
+
+    const id = newId();
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO chat_messages (id, site_id, session_id, role, text, telegram_message_id, delivery_status, created_at)
+         VALUES (?, ?, ?, 'owner', ?, NULL, 'read', ?)`,
+      ).bind(id, site.id, sess.id, text, nowIso()),
+      env.DB.prepare(`UPDATE sessions SET last_message_at = ? WHERE id = ?`).bind(nowIso(), sess.id),
+    ]);
+    // Same fan-out path as the Telegram reply router.
+    const stub = env.SESSION_ROOM.get(env.SESSION_ROOM.idFromName(sess.id)) as unknown as OwnerPusher;
+    await stub.pushOwnerMessage(text, id, null).catch(() => undefined);
+    return jsonOk({ message_id: id });
+  }
+
+  return jsonOk({ fallback: true, path });
+}
+
+function host(env: Env, request: Request): string {
+  return env.WORKER_HOST ?? new URL(request.url).origin;
+}
+
+function snippetFor(siteKey: string, base: string): string {
+  return `<script>window.STANDBY={siteKey:"${siteKey}",baseUrl:"${base}"};</script>\n<script src="${base}/widget.js" defer></script>`;
+}

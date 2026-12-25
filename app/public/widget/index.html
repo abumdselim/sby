@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat</title>
+<style>
+  :root { --accent: #1B7CF7; --dur-open: 240ms; --dur-msg: 180ms; --dur-hover: 120ms; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #fff; }
+  #app { display: flex; flex-direction: column; height: 100%; }
+  header {
+    display: flex; align-items: center; gap: 8px;
+    padding: 14px 16px; padding-top: max(14px, env(safe-area-inset-top));
+    background: var(--accent); color: #fff;
+  }
+  header .dot { width: 9px; height: 9px; border-radius: 50%; background: #4ade80; }
+  header .dot.off { background: #9ca3af; }
+  header h1 { font-size: 15px; font-weight: 600; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  header button { background: none; border: 0; color: #fff; cursor: pointer; font-size: 18px; padding: 4px 8px; }
+  #messages {
+    flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 8px;
+    background: #f7f8fa;
+  }
+  #messages[aria-busy="true"] { opacity: .6; }
+  .msg { max-width: 78%; padding: 9px 12px; border-radius: 12px; font-size: 14px; line-height: 1.45;
+         animation: msg-in var(--dur-msg) ease-out; word-wrap: break-word; }
+  @keyframes msg-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  .msg.pending { opacity: .6; }
+  .msg.visitor { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 4px; }
+  .msg.owner { align-self: flex-start; background: #fff; border: 1px solid #e5e7eb; border-bottom-left-radius: 4px; }
+  .msg.system { align-self: center; background: transparent; color: #6b7280; font-size: 12px; text-align: center; }
+  .msg .meta { font-size: 10px; margin-top: 3px; opacity: .75; display: flex; gap: 4px; justify-content: flex-end; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 14px 0; }
+  .chip { border: 1px solid var(--accent); color: var(--accent); background: #fff; border-radius: 999px;
+          font-size: 12px; padding: 6px 12px; cursor: pointer; transition: background var(--dur-hover); }
+  .chip:hover { background: rgba(27,124,247,.08); }
+  .composer { display: flex; gap: 8px; padding: 10px 12px; padding-bottom: max(10px, env(safe-area-inset-bottom));
+              border-top: 1px solid #e5e7eb; background: #fff; }
+  .composer input { flex: 1; border: 1px solid #d1d5db; border-radius: 999px; padding: 10px 14px; font-size: 14px; outline: none; }
+  .composer input:focus { border-color: var(--accent); }
+  .composer button { width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--accent);
+                     color: #fff; cursor: pointer; font-size: 15px; transition: transform var(--dur-hover); flex: 0 0 auto; }
+  .composer button:active { transform: scale(.92); }
+  .composer button:disabled { background: #d1d5db; cursor: default; }
+  #reconnecting { display: none; text-align: center; font-size: 12px; color: #6b7280; padding: 6px;
+                  animation: fade 160ms ease; }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) {
+    .msg { animation: none; transition: opacity 80ms; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <span class="dot" id="presence"></span>
+    <h1 id="title">Chat</h1>
+    <button id="close" aria-label="Close chat">✕</button>
+  </header>
+  <div class="chips" id="chips" hidden></div>
+  <div id="messages" aria-live="polite" role="log"></div>
+  <div id="reconnecting" role="status">Reconnecting…</div>
+  <form class="composer" id="composer">
+    <input id="text" maxlength="2000" placeholder="Type a message…" aria-label="Message" autocomplete="off">
+    <input type="text" name="website" id="website" tabindex="-1" autocomplete="off"
+           style="position:absolute;left:-9999px;top:-9999px" aria-hidden="true">
+    <button id="send" type="submit" aria-label="Send">➤</button>
+  </form>
+</div>
+<script src="./app.js" defer></script>
+</body>
+</html>

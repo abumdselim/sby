@@ -1,16 +1,23 @@
-# Standby — Complete Engineering Documentation Series
+# Standby — Engineering Documentation + Working App
 
 **Standby** is a website chat widget whose inbox is Telegram: a visitor clicks a
 button on any site, the site owner gets the message in Telegram instantly, and a
 reply sent under that message routes back to that exact visitor's chat window.
 
-This folder contains the full documentation set for the product — researched,
-designed, specified, and planned to a professional engineering standard.
+This repo contains the full documentation set **and the built product**:
+
+- **`app/` — the application**: one Cloudflare Worker (D1 + KV + 2 Durable
+  Object classes + static assets) implementing the widget, visitor API,
+  Telegram reply router, owner dashboard, and outbox. Deployed live at
+  **https://try.standby.im** (dashboard: `/admin/`). Build log:
+  `app/WORKLOG.md`; runbook: `app/docs/troubleshooting.md`.
+- The folders below are the documentation it was built from.
 
 ## Folder Map
 
 | Path | Document | What it is |
 |---|---|---|
+| `app/` | the Cloudflare Worker app | The product itself — see `app/README.md` |
 | `00_Research/` | `Standby_প্রোডাক্ট_গবেষণা_রিপোর্ট.docx` / `.pdf` | Product research report: market gap, competitors (tawk.to, Intergram, Crisp), pricing landscape, and the free-tier capacity model (Bengali) |
 | `01_Build_Guide/` | `Standby_Build_Guide_and_Work_Plan.docx` / `.pdf` | The build manual: architecture overview, 42-day six-phase work plan, Telegram operations playbook, and the AI prompt series P0–P7 embedded as chapters |
 | `04_Prompt_Series/` | `Standby_AI_Prompt_Series.md` | The eight production-grade, copy-paste AI coding prompts (P0–P7) in pure markdown for feeding to Claude Code / Cursor |

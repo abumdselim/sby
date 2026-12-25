@@ -1,0 +1,62 @@
+# Standby — Troubleshooting
+
+Two audiences: **site owners** (using the widget) and **operators** (running the deployment).
+
+## Owners
+
+**A visitor message never arrived in Telegram.**
+Reply under a notification only works once the bot is yours. Check the dashboard: the site row must say **connected**, not **setup**. If it says setup, open the wizard link again and press Start on the bot. Messages that arrived while the site was unclaimed are not lost — they sit in the outbox queue and deliver after you claim.
+
+**I replied in Telegram but the visitor didn't get it.**
+You must reply **directly under the customer's notification card** (the “↩ Reply under this notification” hint marks it). A bare message typed into the chat goes nowhere — by design, so replies can never be broadcast to the wrong visitor. If you forwarded or deleted the card, the bot will tell you it couldn't match the reply.
+
+**Everything worked, then stopped after I regenerated the bot token.**
+A regenerated token invalidates the old one. Dashboard → site → **Reset connection** re-registers the webhook with the current token and a fresh secret. If the token itself changed, re-add the site with the new token.
+
+**No sign-in link arrives when logging in.**
+The auth bot can only DM people who pressed **Start** on it first. Open the auth bot in Telegram, press Start, then retry the login form. After 3 failed attempts from one network, there is a 10-minute cooldown (brute-force guard).
+
+**Widget shows “We're away” during business hours.**
+Offline hours are UTC. `23:00-07:00` means 11 PM–7 AM UTC. Adjust in the customizer, or clear the field.
+
+**Visitor sees “You're sending fast — take a breath.”**
+Rate limits: 10 messages/minute, 100/hour, 1000/day per visitor, plus 3 in the first 30 seconds of a new session. They auto-clear; nothing to fix.
+
+**I want a fresh start.**
+Dashboard → site → Delete. This removes the webhook, then cascades: config, sessions, messages, visitors, outbox rows. Sites can be re-added immediately.
+
+## Operators
+
+**`GET /api/health` returns `{"ok":true,"db":false}`.**
+D1 is unreachable or migrations didn't apply. Run `npx wrangler d1 migrations apply standby-db --remote` and re-check. If D1 is fine, the Worker's `DB` binding in `wrangler.jsonc` has the wrong `database_id`.
+
+**Webhook returns 403 to Telegram.**
+The per-site `webhook_secret` no longer matches. Causes: token regenerated elsewhere, or `setWebhook` called by another tool (some bot managers do this). Fix: dashboard → site → **Reset connection** (rotates the secret, re-registers with `drop_pending_updates: true`).
+
+**Verify with:**
+```bash
+curl -s https://api.telegram.org/bot<TOKEN>/getWebhookInfo
+# expect: url=https://try.standby.im/api/telegram-webhook/<site_key>,
+#         last_error_message absent
+```
+
+**Messages stuck in `pending_notifications`.**
+The cron drain runs every minute. Check rows: `attempts < 12` means it is still retrying (exponential backoff); `last_error` tells you why (usually `site unclaimed` or a Telegram 4xx). `attempts ≥ 12` rows are parked — the message is durable in `chat_messages`; deliver or clear manually.
+
+**Deploy made old messages replay.**
+It can't — every `setWebhook` (including deploy-time registration) passes `drop_pending_updates: true`, and the D1 seen-set (`processed_updates`, 7-day retention) deduplicates redeliveries anyway.
+
+**Error 1027 (Workers daily request cap).**
+Free tier hit its 100k/day. This is global to the account, not per-worker. Wait for 00:00 UTC reset, or move to paid. The widget's poll is activity-adaptive specifically to make this unlikely at small scale.
+
+**D1: “near limit: rows written.”**
+100k rows written/day cap; index maintenance counts as rows too. At the design load (~10k messages/day) this fits. If you're over, check for runaway bots (the honeypot drops most), and remember dashboard CSV exports read — not write — so they don't touch this budget.
+
+**Visitor session lost after a redeploy.**
+Sessions live in a signed cookie (30 days), not memory. A redeploy cannot lose them. If sessions reset, check that `MASTER_SECRET` didn't change — cookie signatures and sealed bot tokens are both derived from it. **Rotating `MASTER_SECRET` invalidates all sessions and requires re-adding every site's bot token.**
+
+**WebSocket connects then drops to polling.**
+Normal: 2 failed upgrades per page load → permanent poll fallback for that view. Persistent WS failure usually means a proxy stripped the `Upgrade` header; the poll keeps chat working either way.
+
+**Nothing in logs.**
+Each request logs one JSON line `{route, site_id, ms, status}`. Use `npx wrangler tail standby` (or the dashboard → Logs). Messages, tokens, and IPs are never logged.

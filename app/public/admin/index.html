@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Standby Dashboard</title>
+<style>
+  :root { --accent: #1B7CF7; --bg: #f6f8fb; --card: #fff; --border: #e5e9f0; --text: #0f172a; --muted: #64748b; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+         background: var(--bg); color: var(--text); font-size: 15px; }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; background: var(--card);
+            border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 10; }
+  header .logo { font-weight: 700; font-size: 17px; color: var(--accent); }
+  header nav { display: flex; gap: 4px; margin-left: 12px; flex-wrap: wrap; }
+  header nav a { padding: 8px 12px; border-radius: 8px; text-decoration: none; color: var(--muted); font-size: 14px; }
+  header nav a.on { background: #eaf2fe; color: var(--accent); font-weight: 600; }
+  header .who { margin-left: auto; color: var(--muted); font-size: 13px; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 20px 80px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+           padding: 20px; margin-bottom: 16px; }
+  .card h2 { font-size: 18px; margin-bottom: 6px; }
+  .card p.hint { color: var(--muted); font-size: 13px; margin-bottom: 14px; }
+  label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 4px; color: var(--text); }
+  input[type=text], input[type=url], select { width: 100%; max-width: 420px; padding: 10px 12px;
+    border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
+  .btn { display: inline-block; background: var(--accent); color: #fff; border: 0; border-radius: 8px;
+          padding: 10px 18px; font-size: 14px; font-weight: 600; cursor: pointer; margin-top: 14px; }
+  .btn.ghost { background: #fff; color: var(--accent); border: 1px solid var(--accent); }
+  .btn.big { font-size: 16px; padding: 14px 24px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; color: var(--muted); font-size: 12px; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  td { padding: 10px; border-bottom: 1px solid var(--border); }
+  tr:last-child td { border-bottom: 0; }
+  .chip { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .chip.on { background: #e7f7ef; color: #047857; }
+  .chip.off { background: #f1f5f9; color: #64748b; }
+  .steps { counter-reset: s; list-style: none; }
+  .steps li { counter-increment: s; position: relative; padding: 8px 0 8px 36px; }
+  .steps li::before { content: counter(s); position: absolute; left: 0; top: 8px; width: 24px; height: 24px;
+    border-radius: 50%; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; }
+  pre.snippet { background: #0f172a; color: #e2e8f0; padding: 14px; border-radius: 10px;
+    font-size: 12px; overflow-x: auto; margin-top: 10px; white-space: pre-wrap; word-break: break-all; }
+  .err { color: #b23c3c; font-size: 13px; margin-top: 8px; }
+  .ok-note { color: #047857; font-size: 13px; margin-top: 8px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } header nav { display: none; } }
+  .swatches { display: flex; gap: 8px; flex-wrap: wrap; }
+  .swatch { width: 34px; height: 34px; border-radius: 50%; cursor: pointer; border: 3px solid transparent; }
+  .swatch.on { border-color: #0f172a; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<header>
+  <span class="logo">Standby</span>
+  <nav id="nav">
+    <a href="#/sites" data-r="sites">Sites</a>
+    <a href="#/customers" data-r="customers">Customers</a>
+    <a href="#/wizard" data-r="wizard">New site</a>
+  </nav>
+  <span class="who" id="who"></span>
+</header>
+<main id="main"><div class="card">Loading…</div></main>
+<script>
+/* Standby dashboard SPA — hash routing, no framework, same-origin fetch.
+   Ownership is enforced server-side on every route (requireOwnedSite). */
+(function () {
+  var main = document.getElementById('main');
+  var who = document.getElementById('who');
+
+  function api(path, opts) {
+    opts = opts || {};
+    opts.credentials = 'same-origin';
+    opts.headers = Object.assign({ 'content-type': 'application/json' }, opts.headers || {});
+    return fetch('/admin/api/' + path, opts).then(function (r) { return r.json(); });
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function render(html) { main.innerHTML = html; }
+
+  function navOn(r) {
+    document.querySelectorAll('header nav a').forEach(function (a) {
+      a.classList.toggle('on', a.dataset.r === r);
+    });
+  }
+
+  // ---- session banner ----
+  api('session').then(function (b) {
+    if (b.ok && b.signed_in) who.textContent = '@' + (b.handle || 'owner');
+    else who.textContent = '';
+  });
+
+  // ---- routes ----
+  var routes = {
+    '': loginPage,
+    'wizard': wizardPage,
+    'sites': sitesPage,
+    'site': sitePage,
+    'customers': customersPage,
+    'history': historyPage,
+  };
+
+  function route() {
+    var h = location.hash.replace(/^#\//, '');
+    var parts = h.split('/').filter(Boolean);
+    var head = parts[0] || '';
+    var fn = routes[head] || loginPage;
+    navOn(head);
+    fn(parts.slice(1));
+  }
+  window.addEventListener('hashchange', route);
+  route();
+
+  // ---- login ----
+  function loginPage() {
+    render(
+      '<div class="card" style="max-width:440px;margin:40px auto">' +
+      '<h2>Sign in with Telegram</h2>' +
+      '<p class="hint">Open Telegram, press <b>Start</b> on our auth bot, then enter your handle. We\u2019ll DM you a one-time sign-in link.</p>' +
+      '<label for="h">Your Telegram handle</label>' +
+      '<input type="text" id="h" placeholder="@username" autocomplete="username">' +
+      '<div class="err" id="err"></div>' +
+      '<button class="btn" id="go">Send sign-in link</button>' +
+      '</div>');
+    document.getElementById('go').addEventListener('click', function () {
+      var h = document.getElementById('h').value.trim();
+      document.getElementById('err').textContent = '';
+      api('login', { method: 'POST', body: JSON.stringify({ handle: h }) }).then(function (b) {
+        if (b.ok && b.sent) {
+          document.getElementById('err').className = 'ok-note';
+          document.getElementById('err').textContent = 'Sent! Check your Telegram DMs — the link works once for 15 minutes.';
+        } else {
+          document.getElementById('err').textContent = (b.error && b.error.message) || 'Could not send the link. Did you press Start on the auth bot first?';
+        }
+      });
+    });
+  }
+
+  // ---- wizard ----
+  function wizardPage() {
+    render(
+      '<div class="card" style="max-width:560px;margin:0 auto">' +
+      '<h2>Add a new site</h2>' +
+      '<p class="hint">Three steps: paste your bot token, press Start in Telegram, configure the widget.</p>' +
+      '<label for="tok">1. Bot token (from @BotFather)</label>' +
+      '<input type="text" id="tok" placeholder="123456789:AA…" autocomplete="off">' +
+      '<div class="err" id="err"></div>' +
+      '<button class="btn" id="go">Continue</button>' +
+      '</div>');
+    document.getElementById('go').addEventListener('click', function () {
+      var tok = document.getElementById('tok').value.trim();
+      if (!/^[0-9]+:[A-Za-z0-9_-]{30,}$/.test(tok)) {
+        document.getElementById('err').textContent = 'Token format looks wrong — copy it exactly from @BotFather.';
+        return;
+      }
+      api('sites', { method: 'POST', body: JSON.stringify({ bot_token: tok }) }).then(function (b) {
+        if (!b.ok) {
+          document.getElementById('err').textContent = (b.error && b.error.message) || 'Failed';
+          return;
+        }
+        step2(b.site_id, b.bot);
+      });
+    });
+
+    function step2(siteId, bot) {
+      render(
+        '<div class="card" style="max-width:560px;margin:0 auto">' +
+        '<h2>Connect ' + esc(bot || 'your bot') + '</h2>' +
+        '<p class="hint">We\u2019ve registered the webhook. Now open Telegram and press Start — this links the bot to you and only you.</p>' +
+        '<div id="connect-area"><button class="btn big" id="connect">Open Telegram and press Start</button>' +
+        '<div class="hint" id="wait" style="margin-top:10px">Waiting for you to press Start…</div></div>' +
+        '</div>');
+      document.getElementById('connect').addEventListener('click', function () {
+        api('sites/' + siteId + '/verify-webhook', { method: 'POST', body: '{}' }).then(function (b) {
+          if (b.ok && b.deep_link) {
+            location.href = b.deep_link; // t.me/<bot>?start=<token>
+          } else {
+            document.getElementById('wait').textContent = (b.error && b.error.message) || 'Webhook registration failed — check the token.';
+          }
+        });
+      });
+      var n = 0;
+      var poller = setInterval(function () {
+        n++;
+        if (n > 12) { clearInterval(poller); document.getElementById('wait').textContent = 'Still waiting — you can reopen this page later.'; return; }
+        api('wizard/status?site=' + encodeURIComponent(siteId)).then(function (b) {
+          if (b.ok && b.claimed) {
+            clearInterval(poller);
+            step3(siteId);
+          }
+        });
+      }, 5000);
+    }
+
+    function step3(siteId) {
+      render(
+        '<div class="card" style="max-width:560px;margin:0 auto">' +
+        '<h2>Configure the widget</h2>' +
+        '<label for="dom">Site domain (optional)</label>' +
+        '<input type="url" id="dom" placeholder="https://example.com">' +
+        '<label for="gr">Greeting</label>' +
+        '<input type="text" id="gr" placeholder="Hi! How can we help?">' +
+        '<label>Accent color</label>' +
+        '<div class="swatches" id="sw"></div>' +
+        '<label>Position</label>' +
+        '<select id="pos"><option value="bottom-right">Bottom right</option><option value="bottom-left">Bottom left</option></select>' +
+        '<label for="oh">Offline hours (UTC, e.g. 23:00-07:00)</label>' +
+        '<input type="text" id="oh" placeholder="23:00-07:00">' +
+        '<div class="err" id="err"></div>' +
+        '<button class="btn" id="save">Save &amp; get snippet</button>' +
+        '<div id="done" style="display:none"><div class="ok-note">Live! Paste this on your site:</div>' +
+        '<pre class="snippet" id="snip"></pre><button class="btn ghost" id="copy">Copy snippet</button></div>' +
+        '</div>');
+      var colors = ['#1B7CF7', '#0F172A', '#2E8B57', '#C9A227', '#7C3AED'];
+      var picked = colors[0];
+      var sw = document.getElementById('sw');
+      colors.forEach(function (c, i) {
+        var s = document.createElement('div');
+        s.className = 'swatch' + (i === 0 ? ' on' : '');
+        s.style.background = c;
+        s.title = c;
+        s.addEventListener('click', function () {
+          picked = c;
+          sw.querySelectorAll('.swatch').forEach(function (x) { x.classList.remove('on'); });
+          s.classList.add('on');
+        });
+        sw.appendChild(s);
+      });
+      document.getElementById('save').addEventListener('click', function () {
+        api('sites/' + siteId + '/config', {
+          method: 'PATCH',
+          body: JSON.stringify({
+            domain: document.getElementById('dom').value.trim(),
+            greeting: document.getElementById('gr').value.trim(),
+            accent_color: picked,
+            position: document.getElementById('pos').value,
+            offline_hours: document.getElementById('oh').value.trim() || null,
+          }),
+        }).then(function (b) {
+          if (b.ok) {
+            document.getElementById('done').style.display = 'block';
+            document.getElementById('snip').textContent = b.snippet;
+          } else {
+            document.getElementById('err').textContent = (b.error && b.error.message) || 'Save failed';
+          }
+        });
+      });
+      document.getElementById('copy').addEventListener('click', function () {
+        navigator.clipboard.writeText(document.getElementById('snip').textContent);
+        this.textContent = 'Copied!';
+      });
+    }
+  }
+
+  // ---- sites ----
+  function sitesPage() {
+    render('<div class="card"><h2>Your sites</h2><p class="hint">Loading…</p></div>');
+    api('sites').then(function (b) {
+      if (!b.ok && b.error && b.error.code === 'unauthorized') { location.hash = '#/'; return; }
+      var rows = (b.sites || []).map(function (s) {
+        return '<tr><td><a href="#/site/' + esc(s.id) + '">' + esc(s.domain || s.site_key.slice(0, 8)) + '</a></td>' +
+          '<td>' + (s.owner_chat_id ? '<span class="chip on">connected</span>' : '<span class="chip off">setup</span>') + '</td>' +
+          '<td>' + esc(s.week_count) + '</td>' +
+          '<td><span class="chip ' + (s.is_active ? 'on' : 'off') + '">' + (s.is_active ? 'active' : 'paused') + '</span></td></tr>';
+      }).join('');
+      render(
+        '<div class="card"><h2>Your sites</h2>' +
+        (rows ? '<table><tr><th>Site</th><th>Bot</th><th>Msgs (7d)</th><th>Status</th></tr>' + rows + '</table>'
+              : '<p class="hint">No sites yet. <a href="#/wizard">Add your first site →</a></p>') +
+        '</div>');
+    });
+  }
+
+  // ---- site detail (customizer + actions) ----
+  function sitePage(parts) {
+    var id = parts[0] || '';
+    render('<div class="card"><h2>Site</h2><p class="hint">Loading…</p></div>');
+    api('wizard/status?site=' + encodeURIComponent(id)).then(function (b) {
+      if (!b.ok) { render('<div class="card"><p class="hint">Site not found.</p></div>'); return; }
+      render(
+        '<div class="card"><h2>Customize</h2>' +
+        '<label for="gr">Greeting</label><input type="text" id="gr">' +
+        '<label>Accent color</label><div class="swatches" id="sw"></div>' +
+        '<label>Position</label><select id="pos"><option value="bottom-right">Bottom right</option><option value="bottom-left">Bottom left</option></select>' +
+        '<label for="oh">Offline hours (UTC)</label><input type="text" id="oh" placeholder="23:00-07:00">' +
+        '<div class="ok-note" id="saved" style="display:none">Saved</div></div>' +
+        '<div class="card"><h2>Embed snippet</h2><pre class="snippet" id="snip"></pre>' +
+        '<div class="actions"><button class="btn ghost" id="copy">Copy</button>' +
+        '<button class="btn ghost" id="toggle">Pause site</button>' +
+        '<button class="btn ghost" id="reset">Reset connection</button>' +
+        '<button class="btn ghost" id="convos">Conversations</button></div>' +
+        '<div class="err" id="err"></div></div>');
+      var colors = ['#1B7CF7', '#0F172A', '#2E8B57', '#C9A227', '#7C3AED'];
+      var sw = document.getElementById('sw');
+      var picked = colors[0];
+      colors.forEach(function (c, i) {
+        var s = document.createElement('div');
+        s.className = 'swatch' + (i === 0 ? ' on' : '');
+        s.style.background = c;
+        s.addEventListener('click', function () {
+          picked = c; sw.querySelectorAll('.swatch').forEach(function (x) { x.classList.remove('on'); }); s.classList.add('on'); save();
+        });
+        sw.appendChild(s);
+      });
+      var saveTimer = null;
+      function save() {  // debounce 300 ms, save on blur
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(doSave, 300);
+      }
+      function doSave() {
+        api('sites/' + id + '/config', {
+          method: 'PATCH',
+          body: JSON.stringify({
+            greeting: document.getElementById('gr').value,
+            accent_color: picked,
+            position: document.getElementById('pos').value,
+            offline_hours: document.getElementById('oh').value.trim() || null,
+          }),
+        }).then(function (b2) {
+          if (b2.ok) {
+            document.getElementById('saved').style.display = 'block';
+            setTimeout(function () { document.getElementById('saved').style.display = 'none'; }, 1200);
+            if (b2.snippet) document.getElementById('snip').textContent = b2.snippet;
+          }
+        });
+      }
+      ['gr', 'oh'].forEach(function (f) { document.getElementById(f).addEventListener('blur', save); });
+      document.getElementById('pos').addEventListener('change', save);
+      if (b.snippet) document.getElementById('snip').textContent = b.snippet;
+      document.getElementById('copy').addEventListener('click', function () {
+        navigator.clipboard.writeText(document.getElementById('snip').textContent);
+        this.textContent = 'Copied!';
+      });
+      document.getElementById('toggle').addEventListener('click', function () {
+        api('sites/' + id + '/toggle', { method: 'PATCH', body: '{}' }).then(function (b2) {
+          if (b2.ok) location.reload();
+        });
+      });
+      document.getElementById('reset').addEventListener('click', function () {
+        api('sites/' + id + '/reset-connection', { method: 'POST', body: '{}' }).then(function (b2) {
+          document.getElementById('err').textContent = b2.ok ? 'Connection reset — webhook re-registered with a fresh secret.' : 'Reset failed.';
+        });
+      });
+      document.getElementById('convos').addEventListener('click', function () {
+        location.hash = '#/customers/' + id;
+      });
+    });
+  }
+
+  // ---- customers ----
+  function customersPage(parts) {
+    var siteId = parts[0] || '';
+    render('<div class="card"><h2>Customers</h2><p class="hint">Loading…</p></div>');
+    if (!siteId) {
+      // site picker
+      api('sites').then(function (b) {
+        if (!b.sites || !b.sites.length) { render('<div class="card"><p class="hint">No sites yet.</p></div>'); return; }
+        render('<div class="card"><h2>Customers</h2><p class="hint">Pick a site:</p>' +
+          b.sites.map(function (s) { return '<p><a href="#/customers/' + esc(s.id) + '">' + esc(s.domain || s.site_key) + '</a></p>'; }).join('') +
+          '</div>');
+      });
+      return;
+    }
+    api('customers?site_id=' + encodeURIComponent(siteId)).then(function (b) {
+      if (!b.ok) { render('<div class="card"><p class="hint">' + esc((b.error && b.error.message) || 'failed') + '</p></div>'); return; }
+      var rows = (b.customers || []).map(function (c) {
+        return '<tr><td>' + esc(c.display_name || 'Visitor') + '</td><td>' + esc(c.total_messages) + '</td>' +
+          '<td>' + esc((c.last_active || '').slice(0, 10)) + '</td>' +
+          '<td><a href="#" data-v="' + esc(c.id) + '" class="sess">sessions</a></td></tr>';
+      }).join('');
+      render(
+        '<div class="card"><h2>Customers</h2>' +
+        '<div class="actions"><a class="btn ghost" href="/admin/api/customers.csv?site_id=' + encodeURIComponent(siteId) + '">Export CSV</a></div><br>' +
+        (rows ? '<table><tr><th>Name</th><th>Msgs</th><th>Last active</th><th></th></tr>' + rows + '</table>'
+              : '<p class="hint">No customers yet.</p>') +
+        '</div>');
+      main.querySelectorAll('a.sess').forEach(function (a) {
+        a.addEventListener('click', function (ev) {
+          ev.preventDefault();
+          api('customers/' + a.dataset.v + '/sessions').then(function (b2) {
+            var items = (b2.sessions || []).map(function (s) {
+              return '<li><a href="#/history/' + esc(s.id) + '">' + esc((s.page_url || 'chat') + ' · ' + (s.last_message_at || s.created_at)) + '</a></li>';
+            }).join('');
+            render('<div class="card"><h2>Sessions</h2>' + (items ? '<ul>' + items + '</ul>' : '<p class="hint">No sessions.</p>') + '</div>');
+          });
+        });
+      });
+    });
+  }
+
+  // ---- history / transcript + dashboard reply ----
+  function historyPage(parts) {
+    var sid = parts[0] || '';
+    api('sessions/' + encodeURIComponent(sid) + '/messages').then(function (b) {
+      if (!b.ok) { render('<div class="card"><p class="hint">' + esc((b.error && b.error.message) || 'failed') + '</p></div>'); return; }
+      var msgs = (b.messages || []).map(function (m) {
+        var side = m.role === 'visitor' ? 'text-align:right' : '';
+        return '<p style="' + side + '"><b>' + esc(m.role) + ':</b> ' + esc(m.text) + ' <small style="color:var(--muted)">' + esc(m.created_at.slice(11, 16)) + '</small></p>';
+      }).join('');
+      render(
+        '<div class="card"><h2>Transcript</h2>' +
+        (msgs || '<p class="hint">No messages.</p>') +
+        '<label for="rep">Reply from dashboard</label>' +
+        '<input type="text" id="rep" placeholder="Type a reply… (delivered live if the visitor is online)">' +
+        '<button class="btn" id="send">Send</button>' +
+        '<div class="ok-note" id="sent" style="display:none">Sent</div>' +
+        '</div>');
+      document.getElementById('send').addEventListener('click', function () {
+        var t = document.getElementById('rep').value.trim();
+        if (!t) return;
+        api('sessions/' + sid + '/reply', { method: 'POST', body: JSON.stringify({ text: t }) }).then(function (b2) {
+          if (b2.ok) {
+            document.getElementById('sent').style.display = 'block';
+            document.getElementById('rep').value = '';
+            setTimeout(function () { location.reload(); }, 600);
+          }
+        });
+      });
+    });
+  }
+})();
+</script>
+</body>
+</html>

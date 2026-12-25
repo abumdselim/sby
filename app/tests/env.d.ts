@@ -1,0 +1,27 @@
+// Types for the Cloudflare Vitest integration: the pool injects SELF/env via
+// `cloudflare:workers` (the modern replacement for the deprecated
+// `cloudflare:test` module). Cloudflare.Env is generated from wrangler.jsonc.
+// (The `cloudflare:test` module declaration lives in tests/cloudflare-test.d.ts.)
+declare module 'cloudflare:workers' {
+  export const SELF: { fetch(input: RequestInfo, init?: RequestInit): Promise<Response> };
+  export const env: Cloudflare.Env;
+}
+
+declare global {
+  namespace Cloudflare {
+    interface Env {
+      DB: D1Database;
+      CACHE: KVNamespace;
+      SESSION_ROOM: DurableObjectNamespace;
+      IP_GUARD: DurableObjectNamespace;
+      ASSETS: Fetcher;
+      MASTER_SECRET: string;
+      IP_PEPPER: string;
+      AUTH_BOT_TOKEN: string;
+      WORKER_HOST?: string;
+      TEST_MIGRATIONS: Array<{ name: string; queries: string[] }>;
+    }
+  }
+}
+
+export {};

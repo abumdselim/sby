@@ -1,0 +1,137 @@
+// Standby — the cron drain (P5): [triggers] crons = ["*/1 * * * *"], one
+// trigger (free plan allows 5; we use 1). 1,440 invocations/day count
+// against the 100k/day Worker request budget — negligible. Each tick reads
+// ≤100 outbox rows and writes ≤100 — well inside D1's 100k/day rows-written.
+// The same tick aggregates message_stats per site (never per message).
+
+import type { Env } from '../lib/types';
+import { newId, nowIso } from '../lib/types';
+import { openSecret } from '../lib/crypto';
+import { sendOwnerNotification } from '../lib/telegram';
+import { markDelivered, markAttemptFailed, MAX_ATTEMPTS } from '../lib/outbox';
+
+const DRAIN_BATCH = 100;
+
+interface PendingRow {
+  id: string;
+  site_id: string;
+  session_id: string;
+  chat_message_id: string;
+  attempts: number;
+  last_error: string | null;
+  created_at: string;
+}
+
+export async function runScheduledTick(env: Env): Promise<void> {
+  await drainOutbox(env);
+  await rollupStats(env);
+  await pruneProcessedUpdates(env);
+}
+
+async function drainOutbox(env: Env): Promise<void> {
+  const now = nowIso();
+  const rows = await env.DB.prepare(
+    `SELECT p.*, s.telegram_bot_token, st.owner_chat_id
+     FROM pending_notifications p
+     JOIN sites s ON s.id = p.site_id
+     LEFT JOIN sites st ON st.id = p.site_id
+     WHERE p.next_attempt_at <= ? AND p.attempts < ?
+     ORDER BY p.created_at ASC LIMIT ?`,
+  )
+    .bind(now, MAX_ATTEMPTS, DRAIN_BATCH)
+    .all<PendingRow & { telegram_bot_token: string | null; owner_chat_id: number | null }>();
+  if (rows.results.length === 0) return;
+
+  for (const row of rows.results) {
+    if (!row.telegram_bot_token) {
+      // Site deleted mid-flight: park it.
+      await markAttemptFailed(env.DB, row.id, row.attempts, 'site gone');
+      continue;
+    }
+    if (row.owner_chat_id === null) {
+      // Unclaimed site: retry at a gentle cadence (5 min) so the message
+      // lands soon after the owner presses Start; park after 24 h so the
+      // row stays dashboard-visible instead of silently dropped.
+      if (Date.parse(row.created_at) < Date.now() - 24 * 3600 * 1000) {
+        await markAttemptFailed(env.DB, row.id, MAX_ATTEMPTS - 1, 'site unclaimed 24h');
+      } else {
+        await env.DB.prepare(
+          `UPDATE pending_notifications SET next_attempt_at = ?, last_error = 'site unclaimed' WHERE id = ?`,
+        )
+          .bind(new Date(Date.now() + 5 * 60 * 1000).toISOString(), row.id)
+          .run();
+      }
+      continue;
+    }
+    try {
+      const token = await openSecret(env.MASTER_SECRET, row.telegram_bot_token);
+      const msg = await env.DB.prepare(
+        `SELECT m.text, m.created_at, s.page_url, v.display_name
+         FROM chat_messages m
+         JOIN sessions s ON s.id = m.session_id
+         JOIN visitors v ON v.id = s.visitor_id
+         WHERE m.id = ?`,
+      )
+        .bind(row.chat_message_id)
+        .first<{ text: string; created_at: string; page_url: string | null; display_name: string | null }>();
+      if (!msg) {
+        await markDelivered(env.DB, row.id); // message deleted; nothing to send
+        continue;
+      }
+      const r = await sendOwnerNotification(
+        token,
+        row.owner_chat_id,
+        msg.display_name ?? 'Visitor',
+        msg.page_url,
+        msg.text,
+        msg.created_at,
+      );
+      if (r.ok && r.messageId) {
+        await env.DB.batch([
+          env.DB.prepare(`UPDATE chat_messages SET telegram_message_id = ? WHERE id = ?`).bind(r.messageId, row.chat_message_id),
+          env.DB.prepare(`DELETE FROM pending_notifications WHERE id = ?`).bind(row.id),
+        ]);
+      } else {
+        await markAttemptFailed(env.DB, row.id, row.attempts, r.error ?? 'send failed', r.retryAfter);
+      }
+    } catch (e) {
+      await markAttemptFailed(env.DB, row.id, row.attempts, String(e));
+    }
+  }
+}
+
+/** Per-site daily rollup in ONE upsert per site — never per message, never KV
+ *  (1,000 writes/day cap). CSV/exports count as D1 rows-read on read paths. */
+async function rollupStats(env: Env): Promise<void> {
+  const day = nowIso().slice(0, 10);
+  const sites = await env.DB.prepare(`SELECT id FROM sites`).all<{ id: string }>();
+  const stmts: D1PreparedStatement[] = [];
+  for (const s of sites.results) {
+    const agg = await env.DB.prepare(
+      `SELECT
+        SUM(CASE WHEN role='visitor' THEN 1 ELSE 0 END) AS inbound,
+        SUM(CASE WHEN role='owner' THEN 1 ELSE 0 END) AS outbound,
+        SUM(CASE WHEN role='visitor' AND delivery_status='read' THEN 1 ELSE 0 END) AS replies
+       FROM chat_messages WHERE site_id = ? AND created_at >= ?`,
+    )
+      .bind(s.id, `${day}T00:00:00`)
+      .first<{ inbound: number | null; outbound: number | null; replies: number | null }>();
+    if ((agg?.inbound ?? 0) === 0 && (agg?.outbound ?? 0) === 0) continue;
+    stmts.push(
+      env.DB.prepare(
+        `INSERT INTO message_stats (site_id, day, inbound, outbound, replies) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(site_id, day) DO UPDATE SET
+           inbound = excluded.inbound, outbound = excluded.outbound, replies = excluded.replies`,
+      ).bind(s.id, day, agg?.inbound ?? 0, agg?.outbound ?? 0, agg?.replies ?? 0),
+    );
+  }
+  if (stmts.length) await env.DB.batch(stmts);
+}
+
+/** The dedupe seen-set grows forever otherwise; keep 7 days (replays beyond
+ *  that are impossible — Telegram's own redelivery window is minutes). */
+async function pruneProcessedUpdates(env: Env): Promise<void> {
+  await env.DB.prepare(
+    `DELETE FROM processed_updates WHERE seen_at < datetime('now', '-7 day')`,
+  ).run();
+}
