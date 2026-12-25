@@ -44,13 +44,16 @@ Telegram paces bots at 1 message/second per chat; Standby queues sends behind th
 Nothing is locked in. Your data is three tables (`visitors`, `sessions`, `chat_messages`) in your own D1: `npx wrangler d1 execute standby-db --remote --command "SELECT * FROM chat_messages" --json`. CSV export from the dashboard covers customers. Then: delete the snippet, dashboard-delete each site (drops webhooks + cascades data), and if you're done with the deployment: `wrangler delete`, `wrangler d1 delete standby-db`, `wrangler kv namespace delete`, plus `deleteWebhook` on the bot if you brought your own.
 
 **The Mini App says "wrong user ID or password".**
-User IDs are lowercase (`sb-…`) — copy, don't retype. Five wrong attempts from one network = 10-minute cooldown. Password reset isn't self-serve yet: contact the operator (they can trigger a re-registration under the same business name).
+User IDs are lowercase (`sb-…`) — copy, don't retype. Five wrong attempts from one network = 10-minute cooldown. Forgot the password? It is self-serve: on the Mini App login card tap **"Reset it with a Telegram code"** (or open `/reset/`), enter your user ID, and a 6-digit code arrives in your Telegram chat — then set the new password on the same page. The code lives 15 minutes; five wrong entries cancel it. Nothing arrives? The account must be **bound** to your Telegram first (send your user ID to the bot); after 5 requests from one network there is a 10-minute cooldown.
+
+**I want to change my password while signed in.**
+Mini App → **Home** → **🔑 Password**: type the current password, then the new one twice. The current password is required, so a borrowed laptop is not enough.
 
 **I lost my user ID.**
 Open the bot — your user ID is in the welcome message it sent when you connected. The site dashboard lists it under your site too.
 
 **"One Telegram account manages one business on the free plan."**
-That's the free-plan rule: one Telegram account ↔ one business. To run a second business from the same Telegram (or add team members), you need the premium plan — contact the operator. A different Telegram account can register its own business for free anytime.
+That's the free-plan rule: one Telegram account ↔ one business. To run a second business from the same Telegram (or add team members), you need the premium plan. If a code was issued to you, enter it in the Mini App's **Team** tab — the upgrade is instant and applies to that business. A different Telegram account can register its own business for free anytime.
 
 **How do I add team members (team answering)?**
 Mini App → **Team** tab → *Create invite link* → send the link (or the `tm-…` code) to your colleague in any chat. They open it, press Start, and every customer message arrives in their own Telegram too — replies under any card reach that exact visitor, and the transcript shows who answered. The join message also installs the dashboard in their chat's ☰ menu: they open the same Mini App, automatically signed in via Telegram (no password), with an answer-only view — chats, customers, report, and the roster (invite/settings stay yours alone). One code = one member, 24-hour expiry; create a fresh one for each person. Premium plan, owner + up to 9 members. On the free plan the Team tab explains the upgrade.
@@ -78,8 +81,15 @@ curl -s "https://api.telegram.org/bot<AUTH_BOT_TOKEN>/setWebhook" \
 ```
 Tenant isolation on the shared bot is structural: a reply routes only within `owner_chat_id = <that chat>` — another owner's anchor id simply does not exist in scope. Team members are the same construction one level down: their replies resolve only anchors keyed to their own `member_chat_id` (`message_anchors`), so neither cross-tenant nor cross-member routing can happen.
 
-**Upgrading / downgrading a plan.**
-`UPDATE accounts SET plan = 'premium' WHERE user_id = 'sb-…'` (run via `npx wrangler d1 execute standby-db --remote --command "…"`). Effects: premium lifts the one-Telegram-one-business rule and enables team answering (existing `team_members` rows take effect immediately). Downgrading pauses team features on the next message — no cleanup required, members stay listed for when the plan returns.
+**Premium codes (self-serve upgrades).** Mint codes and hand them out like vouchers; the owner redeems one in the Mini App's **Team** tab and the business upgrades instantly.
+```bash
+cd app
+node scripts/mint-premium.mjs 3 --note "invoice 1042" --remote
+# without --remote it only prints the codes + SQL (dry run)
+```
+`premium_codes`: `code` (`pm-…`), `redeemed_by`/`redeemed_at` (one use), `revoked_at` (set it to kill an unredeemed code). Redeeming is owner-only and one code upgrades one business, once — two businesses racing the same code produce one winner.
+
+**Upgrading / downgrading a plan.** The normal path is a premium code (above). For a manual fix: `UPDATE accounts SET plan = 'premium' WHERE user_id = 'sb-…'` (run via `npx wrangler d1 execute standby-db --remote --command "…"`). Effects: premium lifts the one-Telegram-one-business rule and enables team answering (existing `team_members` rows take effect immediately). Downgrading pauses team features on the next message — no cleanup required, members stay listed for when the plan returns.
 
 **Team tables.** `team_members` (one row per member, UNIQUE per site+Telegram user), `team_invites` (one live invite per site — PK), `message_anchors` (member reply anchors, keyed `chat_message_id × member_chat_id`), `pending_notifications.member_chat_id` (member copies in the outbox), `chat_messages.via_member` (who answered, owner replies only).
 

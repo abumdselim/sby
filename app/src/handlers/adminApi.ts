@@ -18,8 +18,11 @@
 // don't reveal existence.
 
 import type { Env, SiteRow, SiteConfigRow, ChatMessageRow, SessionRow, VisitorRow } from '../lib/types';
-import { ApiError, jsonOk, newId, newSiteKey, newTeamInviteCode, MAX_TEAM_MEMBERS, nowIso } from '../lib/types';
-import { hmacHex, sealSecret, openSecret, redactToken, timingSafeEqual, ipHash } from '../lib/crypto';
+import {
+  ApiError, jsonOk, newId, newSiteKey, newTeamInviteCode, MAX_TEAM_MEMBERS, nowIso,
+  PREMIUM_CODE_RE,
+} from '../lib/types';
+import { hmacHex, sealSecret, openSecret, redactToken, timingSafeEqual, ipHash, hashPassword, verifyPassword } from '../lib/crypto';
 import { callBotApi, setWebhookWithSecret, getBotUsername, deleteWebhook } from '../lib/telegram';
 import { checkLimits } from '../lib/ratelimit';
 import type { RateLimiter, OwnerPusher } from '../lib/ratelimit';
@@ -841,6 +844,81 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
       .bind(parts[1]!, site.id)
       .run();
     return jsonOk({ removed: (r.meta?.changes ?? 0) > 0 });
+  }
+
+  // ---- self-serve account actions (Pass 9) ----
+  // Both act on the CURRENT workspace's registered account: ownership is
+  // re-verified through requireOwnedSiteOwner, so a member session (or a
+  // stranger naming another site) never gets past the gate.
+
+  // POST /admin/api/password {site_id, current_password, new_password} —
+  // change the Mini App password. The current password must be typed again:
+  // a borrowed laptop is not enough.
+  if (head === 'password' && method === 'POST') {
+    const body = (await request.json().catch(() => null)) as
+      | { site_id?: string; current_password?: string; new_password?: string }
+      | null;
+    const site = await requireOwnedSiteOwner(request, env, body?.site_id ?? '');
+
+    // Brute-force guard on the CURRENT password (PBKDF2 is slow already;
+    // the DO window keeps it bounded anyway).
+    const ip = request.headers.get('cf-connecting-ip') ?? '0.0.0.0';
+    const ipKey = await ipHash(env.IP_PEPPER, ip);
+    const guard = env.IP_GUARD.get(env.IP_GUARD.idFromName(`pwchange:${ipKey}`)) as unknown as RateLimiter;
+    const rl = await checkLimits(guard, 'pwchange', [{ limit: 5, windowMs: 10 * 60_000 }]);
+    if (!rl.allowed) throw new ApiError(429, 'rate_limited', 'Too many attempts; wait 10 minutes', rl.retryAfterMs);
+
+    const current = body?.current_password ?? '';
+    const next = body?.new_password ?? '';
+    if (next.length < 8 || next.length > 200) throw new ApiError(400, 'bad_request', 'password must be at least 8 characters');
+    const acct = await env.DB.prepare(`SELECT id, user_id, password_hash FROM accounts WHERE site_id = ?`)
+      .bind(site.id)
+      .first<{ id: string; user_id: string; password_hash: string }>();
+    if (!acct) throw new ApiError(404, 'not_found', 'no registered account for this site');
+    if (!(await verifyPassword(current, acct.password_hash))) {
+      throw new ApiError(400, 'bad_request', 'current password is wrong');
+    }
+    const passwordHash = await hashPassword(next);
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE accounts SET password_hash = ? WHERE id = ?`).bind(passwordHash, acct.id),
+      // Any outstanding reset code is now moot — drop it.
+      env.DB.prepare(`DELETE FROM password_resets WHERE user_id = ?`).bind(acct.user_id),
+    ]);
+    return jsonOk({ changed: true });
+  }
+
+  // POST /admin/api/redeem {site_id, code} — premium upgrade with an
+  // operator-minted code (scripts/mint-premium.mjs). Self-serve: no operator
+  // in the loop, and no payment provider yet — the redemption path stays the
+  // same when one lands. Owner-only; one code = one business, once.
+  if (head === 'redeem' && method === 'POST') {
+    const body = (await request.json().catch(() => null)) as { site_id?: string; code?: string } | null;
+    const site = await requireOwnedSiteOwner(request, env, body?.site_id ?? '');
+    const code = (body?.code ?? '').trim().toLowerCase();
+    if (!PREMIUM_CODE_RE.test(code)) throw new ApiError(400, 'bad_request', 'code must look like pm-xxxxxxxxx');
+
+    const acct = await env.DB.prepare(`SELECT id, user_id, plan FROM accounts WHERE site_id = ?`)
+      .bind(site.id)
+      .first<{ id: string; user_id: string; plan: string }>();
+    if (!acct) throw new ApiError(404, 'not_found', 'premium applies to a registered business');
+    if (acct.plan === 'premium') throw new ApiError(400, 'bad_request', 'this business is already premium');
+
+    const row = await env.DB.prepare(`SELECT redeemed_at, revoked_at FROM premium_codes WHERE code = ?`)
+      .bind(code)
+      .first<{ redeemed_at: string | null; revoked_at: string | null }>();
+    const invalid = (): ApiError => new ApiError(404, 'not_found', 'invalid or already-used code');
+    if (!row || row.redeemed_at || row.revoked_at) throw invalid();
+
+    // Conditional consume: two businesses racing the same code → one winner.
+    const used = await env.DB.prepare(
+      `UPDATE premium_codes SET redeemed_at = ?, redeemed_by = ?
+       WHERE code = ? AND redeemed_at IS NULL AND revoked_at IS NULL`,
+    )
+      .bind(nowIso(), acct.user_id, code)
+      .run();
+    if ((used.meta?.changes ?? 0) === 0) throw invalid();
+    await env.DB.prepare(`UPDATE accounts SET plan = 'premium' WHERE id = ?`).bind(acct.id).run();
+    return jsonOk({ plan: 'premium' });
   }
 
   // ---- outbox visibility & one-click replay (Pass 7) ----

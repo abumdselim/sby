@@ -178,6 +178,16 @@ export function newTeamInviteCode(): string {
   return `tm-${Array.from(b, (x) => alphabet[x % alphabet.length]!).join('')}`;
 }
 
+/** Premium upgrade codes look like `pm-xxxxxxxxx` (same alphabet as user ids). */
+export const PREMIUM_CODE_RE = /^pm-[a-hj-km-np-z2-9]{9}$/;
+
+/** Premium code: `pm-` + 9 chars from the lookalike-free alphabet. */
+export function newPremiumCode(): string {
+  const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const b = crypto.getRandomValues(new Uint8Array(9));
+  return `pm-${Array.from(b, (x) => alphabet[x % alphabet.length]!).join('')}`;
+}
+
 /** D1 TEXT id: lower(hex(randomblob(16))) equivalent, done at the edge. */
 export function newId(): string {
   const b = crypto.getRandomValues(new Uint8Array(16));

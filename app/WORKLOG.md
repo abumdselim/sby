@@ -182,6 +182,21 @@ The Deferred list's last UX item: a Telegram account that owns a business AND jo
 - ✅ Tests SW1–SW10: workspace listing + order, owner→member switch (member cookie + via_member reply + invite hidden + owner-only 403), member→own switch (owner cookie + owner-only endpoint succeeds), removed membership 403, downgraded team 403, member-only→null 403, unauthenticated 401, member of two teams (initData default + switch to the second + cross-team 404), no-oracle 403 parity, session restore after a switch. **Result: 97/97 green** (87 + 10), typecheck clean.
 - ✅ Docs: api.md (switch endpoint + workspaces row + capability table + the section), troubleshooting.md (the owner-who-is-also-a-member entry), README FAQ (team answer entry extended). No migration.
 
+## Pass 9 — self-serve password reset + premium codes (2026-12-25)
+
+The Deferred list's last line: "Self-serve password reset / premium self-purchase — operator-assisted for now". Both are self-serve now, with no new external dependency — Telegram is the only channel, and a prepaid code stands in for a payment provider.
+
+- ✅ Migration `0010_self_service.sql`: `password_resets` (user_id, `code_hash` = HMAC-SHA256(`pwreset:<user_id>:<code>`), attempts, 15-min expiry, used_at) + `premium_codes` (`pm-…` PK, note, redeemed_by/redeemed_at, revoked_at). Reset codes are never stored in plaintext — a D1 read alone cannot forge a reset.
+- ✅ **Password reset via the shared bot**: `POST /api/password/reset/request {user_id}` issues a 6-digit code and DMs it to the account's BOUND chat with `AUTH_BOT_TOKEN`. The response is `{sent:true}` whether the ID exists, is unbound, or Telegram is unreachable — no account-existence oracle. One live code per user (a new request replaces the old); 5 requests/10 min/IP.
+- ✅ `POST /api/password/reset/confirm {user_id, code, password}`: HMAC compare, generic error for wrong/expired (attempts+1), the FIFTH wrong entry deletes the row, a conditional `UPDATE … WHERE used_at IS NULL` makes the code single-use under concurrency, then the password changes and the owner is signed in (same cookie domain as the password login) with the row cleared. 10 confirms/10 min/IP.
+- ✅ `/reset/` page (two steps: user ID → code + new password + confirm, resend-code button, auto-redirect to `/mini/`), and **"Forgot your password?"** under the Mini App login form.
+- ✅ Change password for a signed-in owner: `POST /admin/api/password {site_id, current_password, new_password}` — owner-only (member 403), current password required, 5/10 min/IP, drops any outstanding reset code. Mini App **Home → 🔑 Password** opens a bottom-sheet form.
+- ✅ **Premium codes**: `POST /admin/api/redeem {site_id, code}` — owner-only, one code = one business, once; the conditional consume means two businesses racing the same code produce one winner; unknown/used/revoked all return the same 404, and an already-premium business returns a plain 400 before the code is touched. The Mini App **Team** tab shows the redeem input on the free plan and re-renders into the premium team view after a successful redeem.
+- ✅ Operator tooling: `scripts/mint-premium.mjs` generates `pm-…` codes in the lookalike-free alphabet, prints them plus the SQL, and inserts with `npx wrangler d1 execute standby-db --remote --command` when passed `--remote` (dry run by default). Revoking a code is one `UPDATE premium_codes SET revoked_at`.
+- ✅ Tests PR1–PR8 (reset request/no-oracle/unbound/rate limit/wrong code/5-wrong-kill/valid code/validation+expiry), CP1–CP2 (change password, member 403), PC1–PC3 (invalid codes, valid redeem + single use, already premium). **Result: 110/110 green** (97 + 13), typecheck clean. No new writes on the message path — the L1–L7 measured budgets are untouched.
+- ✅ Docs: api.md (reset endpoints, password + redeem routes, premium-codes section, rate limits), troubleshooting.md (reset/change-password entries, the premium-code operator entry, plan upgrade), README FAQ + layout/rules. No deploy-step changes.
+
 ## Deferred (not promised by any prompt)
 
-- Self-serve password reset / premium self-purchase — operator-assisted for now (documented in troubleshooting)
+- Payment-provider checkout that mints premium codes automatically — redemption is done; only minting is still a manual operator step.
+

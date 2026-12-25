@@ -123,6 +123,22 @@
                   padding: 13px; font-size: 15px; font-weight: 700; cursor: pointer; }
   .err { display: none; background: rgba(248,113,113,.1); border: 1px solid rgba(248,113,113,.35); color: #f87171;
          border-radius: 10px; padding: 10px 13px; font-size: 13.5px; margin-top: 12px; }
+  /* self-serve account actions (Pass 9) */
+  #login .foot { margin-top: 14px; text-align: center; font-size: 13px; color: var(--muted); }
+  #login .foot a { color: var(--accent); text-decoration: none; font-weight: 600; }
+  .redeem { display: flex; gap: 8px; margin-top: 12px; }
+  .redeem input { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+                  padding: 11px 12px; color: var(--text); font-size: 14px; outline: none; }
+  .redeem input:focus { border-color: var(--accent); }
+  .redeem button { width: auto; margin: 0; padding: 11px 16px; font-size: 13.5px; font-weight: 700;
+                   background: var(--accent); border: 0; color: #fff; border-radius: 10px; cursor: pointer; }
+  .pwform input { width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+                  padding: 11px 12px; color: var(--text); font-size: 15px; outline: none; margin-bottom: 10px; }
+  .pwform input:focus { border-color: var(--accent); }
+  .pwform label { display: block; font-size: 12.5px; color: var(--muted); margin: 8px 2px 5px; }
+  .pwform button { width: 100%; margin-top: 6px; background: var(--accent); border: 0; color: #fff; border-radius: 12px;
+                   padding: 12px; font-size: 15px; font-weight: 700; cursor: pointer; }
+  .pwform .err { display: none; margin-top: 10px; }
   .spin { text-align: center; color: var(--muted); padding: 60px 0; }
   /* workspace switcher (Pass 8) — own business + joined teams, one account */
   header .bt.switchable { cursor: pointer; }
@@ -159,6 +175,7 @@
         <div class="err" id="lerr"></div>
         <button type="submit" id="lbtn">Sign in</button>
       </form>
+      <p class="foot">Forgot your password? <a href="/reset/">Reset it with a Telegram code</a></p>
     </div>
   </div>
 
@@ -410,9 +427,15 @@
         '<div class="item" style="margin-top:14px" id="gochats"><div class="avatar">💬</div>' +
         '<div class="mid"><b>Recent chats</b><span>Open a conversation, read the history and reply</span></div></div>' +
         '<div class="item" id="goreport"><div class="avatar">📊</div>' +
-        '<div class="mid"><b>Report</b><span>Daily messages and replies for the last 14 days</span></div></div>';
+        '<div class="mid"><b>Report</b><span>Daily messages and replies for the last 14 days</span></div></div>' +
+        (state.role === 'owner'
+          ? '<div class="item" id="gopass"><div class="avatar">🔑</div>' +
+            '<div class="mid"><b>Password</b><span>Change the password for the browser dashboard</span></div></div>'
+          : '');
       document.getElementById('gochats').addEventListener('click', function () { switchTab('chats'); });
       document.getElementById('goreport').addEventListener('click', function () { switchTab('report'); });
+      var gp = document.getElementById('gopass');
+      if (gp) gp.addEventListener('click', openPasswordSheet);
       refreshOutbox(); // owner-only warning card; healthy sites render nothing
     }).catch(function () { view.innerHTML = '<div class="empty">Could not load stats.</div>'; });
   }
@@ -469,6 +492,60 @@
         });
       });
     }).catch(function () { /* the card is an alert, not a gate — stay quiet */ });
+  }
+
+  // ---- Change password (owner, Pass 9) ----
+  // The browser password is the only credential that does NOT come from
+  // Telegram, so it gets its own change form: current password required, so a
+  // borrowed laptop is not enough.
+  function openPasswordSheet() {
+    if (state.role !== 'owner') return;
+    var old = document.getElementById('pwsheet');
+    if (old) old.remove();
+    var el = document.createElement('div');
+    el.className = 'sheet';
+    el.id = 'pwsheet';
+    el.innerHTML = '<div class="panel"><div class="grab"></div><h3>Change password</h3>' +
+      '<form class="pwform" id="pwform">' +
+      '<label for="pcur">Current password</label>' +
+      '<input id="pcur" type="password" autocomplete="current-password">' +
+      '<label for="pnew">New password (8+ characters)</label>' +
+      '<input id="pnew" type="password" autocomplete="new-password">' +
+      '<label for="prepeat">Repeat new password</label>' +
+      '<input id="prepeat" type="password" autocomplete="new-password">' +
+      '<div class="err" id="pwerr"></div>' +
+      '<button type="submit" id="pwbtn">Change password</button></form></div>';
+    document.body.appendChild(el);
+    var close = function () { el.remove(); };
+    el.addEventListener('click', function (ev) { if (ev.target === el) close(); });
+    document.getElementById('pwform').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var cur = document.getElementById('pcur').value;
+      var nw = document.getElementById('pnew').value;
+      var rp = document.getElementById('prepeat').value;
+      var err = document.getElementById('pwerr');
+      var btn = document.getElementById('pwbtn');
+      err.style.display = 'none';
+      if (nw.length < 8) { err.textContent = 'New password must be at least 8 characters.'; err.style.display = 'block'; return; }
+      if (nw !== rp) { err.textContent = 'The two passwords do not match.'; err.style.display = 'block'; return; }
+      btn.disabled = true; btn.textContent = 'Saving…';
+      api('/admin/api/password', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ site_id: state.siteId, current_password: cur, new_password: nw }),
+      })
+        .then(function (r) {
+          if (!r || !r.ok) {
+            btn.disabled = false; btn.textContent = 'Change password';
+            err.textContent = (r && r.error && r.error.message) || 'Could not change the password';
+            err.style.display = 'block';
+            return;
+          }
+          btn.textContent = 'Changed ✓';
+          setTimeout(close, 900);
+        })
+        .catch(function () { btn.disabled = false; btn.textContent = 'Change password'; });
+    });
   }
 
   // ---- Chats ----
@@ -579,6 +656,34 @@
     }).catch(function () { view.innerHTML = '<div class="empty">Could not load the report.</div>'; });
   }
 
+  // ---- Premium redeem (Pass 9) ----
+  // A prepaid code upgrades THIS business on the spot — no operator in the
+  // loop. Owner-only (the server re-checks the session role).
+  function doRedeem() {
+    var input = document.getElementById('pcode');
+    var btn = document.getElementById('redeembtn');
+    var err = document.getElementById('redeemerr');
+    var code = (input.value || '').trim().toLowerCase();
+    err.style.display = 'none';
+    if (!code) { err.textContent = 'Enter the code you were given.'; err.style.display = 'block'; return; }
+    btn.disabled = true; btn.textContent = 'Redeeming…';
+    api('/admin/api/redeem', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ site_id: state.siteId, code: code }),
+    })
+      .then(function (r) {
+        if (!r || !r.ok) {
+          btn.disabled = false; btn.textContent = 'Redeem';
+          err.textContent = (r && r.error && r.error.message) || 'That code did not work';
+          err.style.display = 'block';
+          return;
+        }
+        renderTeam(); // the plan is now premium — the team controls appear
+      })
+      .catch(function () { btn.disabled = false; btn.textContent = 'Redeem'; });
+  }
+
   // ---- Team ----
   // Members see the roster read-only (the server also hides the live invite
   // from them); only the owner gets invite + remove controls.
@@ -597,10 +702,17 @@
           '<div class="teamcard"><h3>🫂 Team answering</h3>' +
           '<p>One business, many operators: everyone on your team gets the customer messages in their own Telegram, and each reply goes straight to that visitor. Up to ' + (b.member_limit || 9) + ' members plus you.</p>' +
           '<div class="code" style="text-align:center">⭐ Premium feature</div>' +
-          '<p>Free plan stays one owner per bot. To add your team, upgrade to Premium — message @standbyimbot support or your operator.</p></div>' +
+          (isMember ? '' :
+            '<p style="margin-top:10px">Have a Premium code? Enter it here — the upgrade is instant and applies to this business.</p>' +
+            '<div class="redeem"><input id="pcode" placeholder="pm-xxxxxxxxx" autocapitalize="none" autocomplete="off">' +
+            '<button id="redeembtn">Redeem</button></div>' +
+            '<div class="err" id="redeemerr"></div>') +
+          '</div>' +
           '<div class="item" style="cursor:default"><div class="avatar">👤</div>' +
           '<div class="mid"><b>' + esc((b.owner && b.owner.handle) || 'Owner') + '</b>' +
           '<span>answers customers today</span><span class="tag">Owner</span></div></div>';
+        var rb = document.getElementById('redeembtn');
+        if (rb) rb.addEventListener('click', doRedeem);
         return;
       }
       // owner + members

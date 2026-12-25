@@ -37,6 +37,28 @@ data. Rate-limited 30/10 min/IP (one request per Mini App launch).
 { "ok": true, "role": "member", "site_id": "…", "business_name": "Rahim Store", "member_name": "karim" }
 ```
 
+### `POST /api/password/reset/request`
+Self-serve password reset (`{user_id}`). The platform's only channel is
+Telegram, so the code is sent to the account's **bound** chat — no email
+provider, no new secret. The response is identical whether the ID exists, is
+unbound, or Telegram is unreachable (no account-existence oracle). A new
+request replaces the previous code: one live code per user, 15-minute TTL.
+Rate-limited 5/10 min/IP.
+```json
+{ "ok": true, "sent": true }
+```
+
+### `POST /api/password/reset/confirm`
+`{user_id, code, password}` — the 6-digit code from Telegram plus a new
+password (8–200 chars). On success the password changes, the row is consumed,
+and the owner is **signed in** (the same signed cookie as the password login).
+Wrong or expired code: one generic error and `attempts` increments — the fifth
+wrong entry deletes the code, so guessing stops being useful. Rate-limited
+10/10 min/IP.
+```json
+{ "ok": true, "role": "owner", "site_id": "…", "business_name": "Rahim Store", "user_id": "sb-…", "plan": "free" }
+```
+
 ## Visitor API (used by the widget)
 
 ### `GET /api/chat/bootstrap?site_key=KEY`
@@ -102,6 +124,8 @@ for a premium team member) is answer-only:
 | `GET /admin/api/report` | team management (invite create/revoke, member remove) |
 | `GET /admin/api/team` (roster; the live invite is hidden) | outbox visibility + replay/dismiss (`/admin/api/outbox*`) |
 | `POST /admin/api/switch` `{site_id}` | workspace switching (own business ↔ joined premium teams) |
+| | `POST /admin/api/password` (change the browser password) |
+| | `POST /admin/api/redeem` (premium upgrade code) |
 
 A member naming any site other than their own gets 404 everywhere. Membership
 and premium plan are re-verified from D1 on **every** call — removal or a
@@ -139,6 +163,8 @@ reports `signed_in: false` (the Mini App shows the gate again).
 | `POST /admin/api/outbox/:id/dismiss?site_id=` | drop a notification that can never deliver; the chat message stays in history |
 | `POST /admin/api/switch` `{site_id: string\|null}` | switch to another workspace of the same Telegram account — own business (owner session) or a live premium team (member session); target re-verified from D1 at switch time |
 | `GET /admin/api/session` | now also returns `workspaces` — the businesses this account can operate (own + premium teams), own first |
+| `POST /admin/api/password` `{site_id, current_password, new_password}` | change the Mini App password — current password required, outstanding reset codes dropped |
+| `POST /admin/api/redeem` `{site_id, code}` | premium upgrade with an operator-minted `pm-…` code; one code = one business, once (owner-only) |
 
 ## Outbox visibility & one-click replay
 
@@ -212,6 +238,18 @@ or other sites. A Telegram account that owns its own business keeps getting
 its own dashboard (ownership beats membership; they still answer the team
 from Telegram).
 
+## Premium plan (self-serve codes)
+
+Premium lifts the one-Telegram-one-business rule and enables team answering. It
+is activated by a prepaid code: the operator mints codes with
+`node scripts/mint-premium.mjs <count> --remote` (unguessable `pm-…`, same
+alphabet as user ids) and the owner redeems one in the Mini App's **Team** tab
+— `POST /admin/api/redeem {site_id, code}`. Owner-only; the code is consumed
+once and recorded against the business (`premium_codes.redeemed_by`), and
+racing businesses on one code can only produce one winner. A payment provider
+can later mint codes automatically without changing the redemption path.
+Revoking a code: set `revoked_at` on its row before it is redeemed.
+
 ## Rate limits (enforced in Durable Objects, never KV)
 
 | Scope | Limit |
@@ -222,5 +260,8 @@ from Telegram).
 | login attempts | 3 per 10 min per network |
 | Mini App password login | 5 per 10 min per IP |
 | Mini App initData login | 30 per 10 min per IP |
+| password reset request | 5 per 10 min per IP (one live code per account, 15 min TTL, 5 wrong entries kill it) |
+| password reset confirm | 10 per 10 min per IP |
+| change password | 5 per 10 min per IP |
 | message length | 2,000 chars client cap, 3,500 server cap |
 | owner quota | 3 sites, 1,000 visitor messages/day (soft) |

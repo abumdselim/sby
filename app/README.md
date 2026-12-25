@@ -35,7 +35,7 @@ app/
     do/
       sessionRoom.ts         SessionRoom DO (hibernating WS, event log, rate windows)
       ipGuard.ts             IpGuard DO (per-IP sliding window)
-  migrations/                0001 schema · 0002 webhook+outbox · 0003 admin · 0004 login · 0005 shared bot · 0006 write-diet · 0007 accounts · 0008 team · 0009 member mini
+  migrations/                0001 schema · 0002 webhook+outbox · 0003 admin · 0004 login · 0005 shared bot · 0006 write-diet · 0007 accounts · 0008 team · 0009 member mini · 0010 self-service (password reset + premium codes)
   public/
     register/                hosted-flow signup (business name, logo, password)
     mini/                    Telegram Mini App dashboard (Telegram initData auto-login + password gate, member mode, Team tab)
@@ -43,7 +43,7 @@ app/
     widget/                  iframe chat app (vanilla JS, optional lead details)
     admin/                   dashboard SPA (hash routing, vanilla JS)
     index.html               landing · 404.html
-  tests/                     vitest suite, in-Workers runtime (77 tests incl. the load test)
+  tests/                     vitest suite, in-Workers runtime (110 tests incl. the load test)
   WORKLOG.md                 phase-by-phase build log (P0–P7 + passes 2–6)
   docs/                      getting-started · self-hosting · customizing · telegram-best-practices · api · troubleshooting · launch-runbook
 ```
@@ -61,7 +61,9 @@ Rules:
 - **One Telegram account ↔ one business on the free plan** (enforced in the auth path); `plan='premium'` lifts it — multiple businesses per Telegram account, and **team answering**: one business, multiple operators (owner + up to 9 members).
 - **Team members open the Mini App too** (premium): the join welcome installs the dashboard in their ☰ menu, and the initData login issues an answer-only member session — chats, customers, report, roster; replies carry `via_member`. Membership + plan are re-verified on every request, so removal or downgrade pauses a member instantly. Ownership beats membership: a Telegram account running its own business sees its own dashboard.
 - A user ID already bound to another chat can never be re-bound (anti-hijack, same rule as site claims).
-- Abuse guards: registration 3/hour/IP, Mini App password logins 5/10min/IP (initData logins 30/10min/IP — one per app launch), passwords PBKDF2-SHA256 (100k iterations) — never stored or logged in plaintext.
+- Abuse guards: registration 3/hour/IP, Mini App password logins 5/10min/IP (initData logins 30/10min/IP — one per app launch), password resets 5 requests + 10 confirms per 10 min/IP, passwords PBKDF2-SHA256 (100k iterations) — never stored or logged in plaintext.
+- **Self-serve password reset**: `/reset/` sends a 6-digit code to the account's bound Telegram chat (no email provider, no new secret); the code is stored as an HMAC, lives 15 minutes, and five wrong entries kill it. A signed-in owner changes the password from **Home → 🔑 Password** (current password required).
+- **Premium is self-serve too**: the operator mints prepaid codes (`node scripts/mint-premium.mjs`), the owner redeems one in the Mini App's **Team** tab — instant, one code = one business, once.
 - Visitors can volunteer name/email/phone in the widget ("＋ Contact details") — stored on the visitor row, shown in dashboards and transcripts.
 
 ## The one invariant (R1)
@@ -142,6 +144,10 @@ Dashboard settings (site → Configure): `greeting`, `accent_color`, `position` 
 **What if Telegram is down or I blocked the bot — do messages get lost?** No. Every visitor message is committed to D1 *before* any Telegram call (commit-then-side-effect). If the notification can't go out — Telegram outage, blocked bot, unclaimed site — it retries with backoff for ~24 h and then parks on the Mini App's Home tab as a warning card showing exactly why (reason, visitor, snippet). One tap on **Send now** replays it once the cause is fixed; **Dismiss** stops retrying a row that can never deliver. The visitor's message sits in the transcript the whole time.
 
 **Can my team answer too?** Yes — that's **team answering**, the premium plan's headline feature. One business, multiple operators: the owner creates an invite link in the Mini App's **Team** tab, each colleague sends the code to the bot, and from then on everyone gets the customer notifications in their own Telegram, replying under any card reaches that exact visitor (the transcript shows who answered via `via_member`). Members open the same Mini App from their Telegram (☰ menu — signed in automatically, no password) to read chats, answer with `via_member` attribution, and see customers and the report — but never the invite, settings, or other sites. Owner + up to 9 members. On the free plan it's one owner chat per bot. And if one Telegram account runs its own business AND joined a team, the Mini App header shows a ⇅ mark to switch between workspaces (own = full owner view, team = answering view) — access is re-verified on every switch.
+
+**I forgot my password — do I need the operator?** No. Open `/reset/` (or the link under the Mini App login form), enter your user ID, and a 6-digit code lands in the Telegram chat bound to that account. Enter it with a new password on the same page — you are signed in immediately. The code is stored as an HMAC, lives 15 minutes, and five wrong entries cancel it. Signed in already? Change it from **Home → 🔑 Password** (current password required).
+
+**How do I get premium without talking to anyone?** With a prepaid code: the operator mints them (`node scripts/mint-premium.mjs`), you enter the code in the Mini App's **Team** tab and the business upgrades instantly — team answering, more businesses per Telegram account. One code upgrades one business, once.
 
 **Do you store file contents?** There's no upload path: the widget is text-only, so nothing to store. Files sent to Telegram by the owner stay in Telegram — Standby stores only text and never proxies media.
 

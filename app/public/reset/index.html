@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Reset password — Standby</title>
+<link rel="icon" type="image/png" href="/brand/favicon.png">
+<style>
+  :root {
+    --accent: #1B7CF7; --bg: #0B111C; --bg2: #101827; --card: #131C2E; --border: #1E293B;
+    --text: #E6EDF7; --muted: #8FA3C0; --err: #FF8A8A; --ok: #6EE7A8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+         background: var(--bg); color: var(--text); font-size: 15px; line-height: 1.5;
+         min-height: 100dvh; display: flex; align-items: center; justify-content: center;
+         -webkit-font-smoothing: antialiased; padding: 20px; }
+  .wrap { width: 100%; max-width: 400px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+          padding: 26px 22px; box-shadow: 0 18px 50px rgba(0,0,0,.45); }
+  img.logo { display: block; margin: 0 auto 16px; height: 32px; }
+  h1 { font-size: 1.25rem; text-align: center; font-weight: 800; letter-spacing: -.01em; }
+  p.sub { color: var(--muted); text-align: center; font-size: 13.5px; margin: 6px 0 18px; }
+  label { display: block; font-size: 12.5px; color: var(--muted); margin: 12px 0 5px; }
+  input { width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+          padding: 11px 12px; color: var(--text); font-size: 15px; }
+  input:focus { outline: none; border-color: var(--accent); }
+  button { width: 100%; margin-top: 18px; background: var(--accent); border: 0; color: #fff;
+           border-radius: 12px; padding: 12px; font-size: 15px; font-weight: 700; cursor: pointer; }
+  button.ghost { background: transparent; border: 1px solid var(--border); color: var(--muted);
+                 font-weight: 600; margin-top: 10px; }
+  button:disabled { opacity: .6; cursor: default; }
+  .err { color: var(--err); font-size: 13px; margin-top: 10px; display: none; }
+  .note { color: var(--muted); font-size: 12.5px; margin-top: 12px; text-align: center; }
+  .codebox input { text-align: center; font-size: 20px; letter-spacing: .2em; font-weight: 700; padding: 12px 4px; }
+  .okmsg { color: var(--ok); text-align: center; font-size: 14px; margin-top: 14px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <img class="logo" src="/brand/wordmark-white.png" alt="Standby">
+    <h1>Reset your password</h1>
+    <p class="sub" id="sub">Enter your user ID — we'll send a code to your Telegram.</p>
+
+    <form id="step1" novalidate>
+      <label for="uid">User ID</label>
+      <input id="uid" type="text" placeholder="sb-xxxxxxxxx" autocapitalize="none" autocomplete="username" inputmode="text">
+      <div class="err" id="err1"></div>
+      <button type="submit" id="btn1">Send code</button>
+      <p class="note">Lost your user ID? Open the bot — it's in the welcome message.</p>
+    </form>
+
+    <form id="step2" hidden novalidate>
+      <p class="sub" id="sentto">We sent a 6-digit code to your Telegram.</p>
+      <label for="code">Code</label>
+      <div class="codebox">
+        <input id="code" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="000000" autocomplete="one-time-code">
+      </div>
+      <label for="pw">New password (8+ characters)</label>
+      <input id="pw" type="password" autocomplete="new-password">
+      <label for="pw2">Repeat new password</label>
+      <input id="pw2" type="password" autocomplete="new-password">
+      <div class="err" id="err2"></div>
+      <button type="submit" id="btn2">Set new password</button>
+      <button type="button" class="ghost" id="resend">Resend code</button>
+      <p class="note">The code works for 15 minutes. Five wrong entries cancel it.</p>
+    </form>
+
+    <div id="done" hidden>
+      <p class="okmsg" id="oktext">Password changed.</p>
+      <p class="note" style="margin-bottom:14px">Opening your dashboard…</p>
+      <a href="/mini/"><button type="button" id="godash">Open dashboard</button></a>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var state = { userId: null };
+  var $ = function (id) { return document.getElementById(id); };
+  var show = function (el, on) { el.hidden = !on; };
+  var setErr = function (el, msg) {
+    if (!msg) { el.style.display = 'none'; el.textContent = ''; return; }
+    el.textContent = msg; el.style.display = 'block';
+  };
+  var post = function (path, body) {
+    return fetch(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }).then(function (r) {
+      return r.json().then(function (b) { return { status: r.status, body: b }; });
+    });
+  };
+
+  $('step1').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var uid = $('uid').value.trim().toLowerCase();
+    var btn = $('btn1');
+    setErr($('err1'), '');
+    if (!uid) { setErr($('err1'), 'Enter your user ID.'); return; }
+    btn.disabled = true; btn.textContent = 'Sending…';
+    post('/api/password/reset/request', { user_id: uid })
+      .then(function (r) {
+        btn.disabled = false; btn.textContent = 'Send code';
+        if (!r.body || !r.body.ok) {
+          setErr($('err1'), r.body && r.body.error ? r.body.error.message : 'Could not send the code');
+          return;
+        }
+        state.userId = uid;
+        show($('step1'), false);
+        show($('step2'), true);
+        $('code').focus();
+      })
+      .catch(function () {
+        btn.disabled = false; btn.textContent = 'Send code';
+        setErr($('err1'), 'Network error — try again.');
+      });
+  });
+
+  $('resend').addEventListener('click', function () {
+    if (!state.userId) { show($('step2'), false); show($('step1'), true); return; }
+    var btn = $('resend');
+    btn.disabled = true; btn.textContent = 'Sending…';
+    post('/api/password/reset/request', { user_id: state.userId })
+      .then(function (r) {
+        btn.disabled = false; btn.textContent = 'Resend code';
+        setErr($('err2'), r.body && r.body.ok ? '' : 'Could not resend — wait a minute and try again.');
+      })
+      .catch(function () { btn.disabled = false; btn.textContent = 'Resend code'; });
+  });
+
+  $('step2').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var code = $('code').value.trim();
+    var pw = $('pw').value;
+    var pw2 = $('pw2').value;
+    var btn = $('btn2');
+    setErr($('err2'), '');
+    if (!/^\d{6}$/.test(code)) { setErr($('err2'), 'Enter the 6-digit code from Telegram.'); return; }
+    if (pw.length < 8) { setErr($('err2'), 'New password must be at least 8 characters.'); return; }
+    if (pw !== pw2) { setErr($('err2'), 'The two passwords do not match.'); return; }
+    btn.disabled = true; btn.textContent = 'Setting…';
+    post('/api/password/reset/confirm', { user_id: state.userId, code: code, password: pw })
+      .then(function (r) {
+        btn.disabled = false; btn.textContent = 'Set new password';
+        if (!r.body || !r.body.ok) {
+          setErr($('err2'), r.body && r.body.error ? r.body.error.message : 'Could not reset');
+          return;
+        }
+        show($('step2'), false);
+        show($('done'), true);
+        $('oktext').textContent = 'Password changed for ' + (r.body.business_name || 'your business') + '.';
+        setTimeout(function () { window.location.href = '/mini/'; }, 1800);
+      })
+      .catch(function () {
+        btn.disabled = false; btn.textContent = 'Set new password';
+        setErr($('err2'), 'Network error — try again.');
+      });
+  });
+
+  $('godash').addEventListener('click', function () { window.location.href = '/mini/'; });
+})();
+</script>
+</body>
+</html>
