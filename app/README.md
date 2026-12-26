@@ -47,7 +47,7 @@ app/
     widget.js                embed loader (one script tag)
     widget/                  iframe chat app (vanilla JS, optional lead details)
     admin/                   dashboard SPA (hash routing, vanilla JS)
-    index.html               landing · 404.html
+    index.html               landing (corporate, Bangla) · 404.html
   tests/                     vitest suite, in-Workers runtime (123 tests incl. the load test)
   WORKLOG.md                 phase-by-phase build log (P0–P7 + passes 2–12)
   docs/                      getting-started · self-hosting · customizing · telegram-best-practices · api · troubleshooting · launch-runbook
