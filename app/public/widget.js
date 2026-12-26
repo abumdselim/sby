@@ -43,6 +43,10 @@
       '&referrer=' + encodeURIComponent(location.href);
     ifr.style.cssText = 'width:100%;height:100%;border:0;';
     ifr.title = 'Chat';
+    // Voice notes (Pass 19): the iframe must be granted the mic up front —
+    // getUserMedia inside a cross-origin iframe without allow="microphone"
+    // is denied by every modern browser, and it cannot be requested later.
+    ifr.setAttribute('allow', 'microphone');
     frame.appendChild(ifr);
     document.body.appendChild(frame);
     requestAnimationFrame(function () {

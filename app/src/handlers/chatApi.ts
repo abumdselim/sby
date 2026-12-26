@@ -11,11 +11,11 @@ import type { Env, SiteRow, SiteConfigRow, SessionRow, ChatMessageRow, VisitorRo
 import { ApiError, jsonOk, jsonErr, newId, newSiteKey, nowIso } from '../lib/types';
 import { ipHash, sealSecret } from '../lib/crypto';
 import { sanitizeText, CLIENT_TEXT_CAP } from '../lib/sanitize';
-import { sendOwnerNotification, sendOwnerPhotoNotification } from '../lib/telegram';
+import { sendOwnerNotification, sendOwnerMediaNotification, type OwnerMediaPayload } from '../lib/telegram';
 import { checkLimits, SESSION_LIMITS, IP_LIMITS, NEW_SESSION_COOLDOWN, MEDIA_SESSION_LIMITS, MEDIA_IP_LIMITS } from '../lib/ratelimit';
 import type { RoomApi, RateLimiter } from '../lib/ratelimit';
 import { enqueueOutbox, enqueueOutboxStmt } from '../lib/outbox';
-import { MEDIA_ID_RE, MEDIA_MAX_BYTES, MEDIA_MIMES, mediaKey, sniffImage, clampDim, putMedia, type MediaMeta, type MediaMime } from '../lib/media';
+import { MEDIA_ID_RE, MEDIA_MAX_BYTES, mediaKey, sniffForKind, clampDim, clampDur, putMedia, sanitizeMediaName, kindFromMeta, type MediaMeta, type MediaKind } from '../lib/media';
 import { tokenFor } from './telegramWebhook';
 
 const HISTORY_CAP = 25;
@@ -31,7 +31,7 @@ interface ChatPostBody {
   email?: string; // optional lead details (shown in dashboard/Mini App)
   phone?: string;
   website?: string; // honeypot — any value = bot
-  media_id?: string; // photo exchange: uploaded via POST /api/chat/media
+  media_id?: string; // media exchange: uploaded via POST /api/chat/media (photo/voice/file)
 }
 
 // ---- bootstrap ----
@@ -208,19 +208,34 @@ interface InsertArgs {
   email: string | null;
   phone: string | null;
   pageUrl: string | null;
-  mediaId: string | null; // photo message (Pass 17)
+  mediaId: string | null; // media message (photo / voice / file)
   notify: boolean;
 }
 
-/** Photo bytes for a media_id, from KV. null → degrade to the text card. */
-async function loadPhoto(env: Env, mediaId: string | null): Promise<{ bytes: Uint8Array; mime: MediaMime; w: number; h: number } | null> {
+interface LoadedMedia {
+  bytes: Uint8Array;
+  mime: string;
+  w: number;
+  h: number;
+  kind: MediaKind;
+  name: string | null;
+  dur: number | null;
+}
+
+/** Media bytes for a media_id, from KV. null → degrade to the text card.
+ *  The row's kind/name come from the KV metadata written at upload time. */
+async function loadMedia(env: Env, mediaId: string | null): Promise<LoadedMedia | null> {
   if (!mediaId || !MEDIA_ID_RE.test(mediaId)) return null;
   const got = await env.CACHE.getWithMetadata<MediaMeta>(mediaKey(mediaId), 'arrayBuffer');
   if (!got.value || !got.metadata) return null;
   const bytes = new Uint8Array(got.value);
-  const mime = sniffImage(bytes);
+  const meta = got.metadata;
+  const kind = kindFromMeta(meta);
+  // Re-sniff the bytes with the STORED kind — never trust stored bytes over
+  // the same allowlist the upload path enforced.
+  const mime = sniffForKind(bytes, kind);
   if (!mime) return null;
-  return { bytes, mime, w: got.metadata.w ?? 0, h: got.metadata.h ?? 0 };
+  return { bytes, mime, w: meta.w ?? 0, h: meta.h ?? 0, kind, name: meta.n ?? null, dur: meta.d ?? null };
 }
 
 /** Commit point: the visitor message is durable in D1 BEFORE Telegram is
@@ -236,8 +251,8 @@ export async function insertVisitorMessage(
   const visitorId = newId();
   const messageId = newId();
 
-  // Photo bytes ride KV (one read; a miss degrades to the text card).
-  const photo = await loadPhoto(env, args.mediaId);
+  // Media bytes ride KV (one read; a miss degrades to the text card).
+  const media = await loadMedia(env, args.mediaId);
 
   // Ensure visitor + session rows exist (idempotent re-send path).
   const sess = await env.DB.prepare(`SELECT visitor_id FROM sessions WHERE id = ?`)
@@ -271,9 +286,9 @@ export async function insertVisitorMessage(
   stmts.push(
     env.DB.prepare(
       `INSERT INTO chat_messages
-       (id, site_id, session_id, role, text, client_message_id, telegram_message_id, delivery_status, media_id, media_w, media_h, created_at)
-       VALUES (?, ?, ?, 'visitor', ?, ?, NULL, 'sent', ?, ?, ?, ?)`,
-    ).bind(messageId, site.id, args.sessionId, args.text, args.clientMessageId, args.mediaId, photo?.w ?? null, photo?.h ?? null, now),
+       (id, site_id, session_id, role, text, client_message_id, telegram_message_id, delivery_status, media_id, media_w, media_h, media_kind, media_name, created_at)
+       VALUES (?, ?, ?, 'visitor', ?, ?, NULL, 'sent', ?, ?, ?, ?, ?, ?)`,
+    ).bind(messageId, site.id, args.sessionId, args.text, args.clientMessageId, args.mediaId, media?.w ?? null, media?.h ?? null, media?.kind ?? null, media?.name ?? null, now),
     env.DB.prepare(`UPDATE sessions SET last_message_at = ? WHERE id = ?`).bind(now, args.sessionId),
   );
   await env.DB.batch(stmts);
@@ -301,15 +316,18 @@ export async function insertVisitorMessage(
   if (!token) return { messageId, createdAt: now, notified: false };
 
   const displayName = args.name ?? 'Visitor';
-  const r = photo
-    ? await sendOwnerPhotoNotification(token, site.owner_chat_id, displayName, args.pageUrl, args.text, now, photo.bytes, photo.mime)
+  const mediaPayload: OwnerMediaPayload | null = media
+    ? { bytes: media.bytes, mime: media.mime, kind: media.kind, name: media.name, dur: media.dur }
+    : null;
+  const r = mediaPayload
+    ? await sendOwnerMediaNotification(token, site.owner_chat_id, displayName, args.pageUrl, args.text, now, mediaPayload)
     : await sendOwnerNotification(token, site.owner_chat_id, displayName, args.pageUrl, args.text || '📷', now);
   if (r.ok && r.messageId) {
     // R1: THIS id is the routing anchor.
     await env.DB.prepare(`UPDATE chat_messages SET telegram_message_id = ? WHERE id = ?`)
       .bind(r.messageId, messageId)
       .run();
-    await fanOutToTeam(env, site, messageId, args.sessionId, displayName, args.pageUrl, args.text, now, photo);
+    await fanOutToTeam(env, site, messageId, args.sessionId, displayName, args.pageUrl, args.text, now, mediaPayload);
     return { messageId, createdAt: now, notified: true };
   }
   // Telegram failed (down/429/5xx): row stays; outbox reconciles for 24 h.
@@ -320,7 +338,7 @@ export async function insertVisitorMessage(
     chat_message_id: messageId,
     error: r.error ?? 'unknown',
   });
-  await fanOutToTeam(env, site, messageId, args.sessionId, displayName, args.pageUrl, args.text, now, photo);
+  await fanOutToTeam(env, site, messageId, args.sessionId, displayName, args.pageUrl, args.text, now, mediaPayload);
   return { messageId, createdAt: now, notified: false };
 }
 
@@ -338,7 +356,7 @@ async function fanOutToTeam(
   pageUrl: string | null,
   text: string,
   now: string,
-  photo?: { bytes: Uint8Array; mime: MediaMime } | null,
+  media?: OwnerMediaPayload | null,
 ): Promise<void> {
   if (!site.is_shared) return; // teams exist only on hosted (account) sites
   const members = await env.DB.prepare(
@@ -352,8 +370,8 @@ async function fanOutToTeam(
 
   const sends = await Promise.all(
     members.results.map((m) =>
-      (photo
-        ? sendOwnerPhotoNotification(env.AUTH_BOT_TOKEN, m.chat_id, visitorName, pageUrl, text, now, photo.bytes, photo.mime)
+      (media
+        ? sendOwnerMediaNotification(env.AUTH_BOT_TOKEN, m.chat_id, visitorName, pageUrl, text, now, media)
         : sendOwnerNotification(env.AUTH_BOT_TOKEN, m.chat_id, visitorName, pageUrl, text || '📷', now)
       ).then((r) => ({ chat_id: m.chat_id, r })),
     ),
@@ -412,15 +430,19 @@ function serializeMessage(m: ChatMessageRow): Record<string, unknown> {
     role: m.role,
     text: m.text,
     status: m.delivery_status,
-    media: m.media_id ? { id: m.media_id, w: m.media_w ?? 0, h: m.media_h ?? 0 } : null,
+    media: m.media_id ? { id: m.media_id, w: m.media_w ?? 0, h: m.media_h ?? 0, kind: m.media_kind ?? 'photo', name: m.media_name ?? null } : null,
     created_at: m.created_at,
   };
 }
 
-// ---- media upload + serve (Pass 17) ----
-// POST /api/chat/media?site_key=…&w=…&h=…   body = RAW image bytes (≤2 MB).
-// Raw body keeps the handler tiny — the widget resizes to ≤1280px JPEG on a
-// canvas before it ever hits the network. Auth = the signed session cookie
+// ---- media upload + serve (Pass 17 photos, Pass 19 voice + files) ----
+// POST /api/chat/media?site_key=…&kind=photo|voice|file&w=…&h=…&name=…&dur=…
+//   body = RAW bytes (≤2 MB). kind defaults to photo — a Pass 17 widget
+//   still cached in a visitor's page keeps working unchanged.
+//   photo → sniff JPEG/PNG/WebP (widget pre-resizes to ≤1280px JPEG)
+//   voice → sniff OggS/EBML/MP3/WAV/ftyp (MediaRecorder output)
+//   file  → sniff %PDF- … the one document kind
+// Raw body keeps the handler tiny. Auth = the signed session cookie
 // (bootstrap sets it), rate limits live in the same DOs as text messages.
 export async function handleMediaUpload(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
@@ -433,23 +455,33 @@ export async function handleMediaUpload(request: Request, env: Env): Promise<Res
 
   const room = env.SESSION_ROOM.get(env.SESSION_ROOM.idFromName(sessionId)) as unknown as RoomApi;
   const sessRes = await checkLimits(room, 'media', MEDIA_SESSION_LIMITS);
-  if (!sessRes.allowed) throw new ApiError(429, 'rate_limited', 'Too many photos', sessRes.retryAfterMs);
+  if (!sessRes.allowed) throw new ApiError(429, 'rate_limited', 'Too many attachments', sessRes.retryAfterMs);
   const ip = request.headers.get('cf-connecting-ip') ?? '0.0.0.0';
   const guard = env.IP_GUARD.get(env.IP_GUARD.idFromName(`${site.id}:${await ipHash(env.IP_PEPPER, ip)}`)) as unknown as RateLimiter;
   const ipRes = await checkLimits(guard, 'media', MEDIA_IP_LIMITS);
-  if (!ipRes.allowed) throw new ApiError(429, 'rate_limited', 'Too many photos from your network', ipRes.retryAfterMs);
+  if (!ipRes.allowed) throw new ApiError(429, 'rate_limited', 'Too many attachments from your network', ipRes.retryAfterMs);
+
+  const kindParam = url.searchParams.get('kind') ?? 'photo';
+  const kind: MediaKind = kindParam === 'voice' ? 'voice' : kindParam === 'file' ? 'file' : 'photo';
 
   const bytes = new Uint8Array(await request.arrayBuffer());
   if (!bytes.length) throw new ApiError(400, 'bad_request', 'empty body');
-  if (bytes.length > MEDIA_MAX_BYTES) throw new ApiError(400, 'bad_request', 'image too large (max 2 MB after resize)');
-  const mime = sniffImage(bytes);
-  if (!mime) throw new ApiError(400, 'bad_request', 'unsupported type (JPEG, PNG or WebP only)');
+  if (bytes.length > MEDIA_MAX_BYTES) throw new ApiError(400, 'bad_request', 'attachment too large (max 2 MB)');
+  const mime = sniffForKind(bytes, kind);
+  if (!mime) {
+    const hint = kind === 'photo'
+      ? 'unsupported type (JPEG, PNG or WebP only)'
+      : kind === 'voice' ? 'unsupported audio (Ogg, WebM, MP3, WAV or M4A only)' : 'unsupported type (PDF only)';
+    throw new ApiError(400, 'bad_request', hint);
+  }
 
   const w = clampDim(Number(url.searchParams.get('w')));
   const h = clampDim(Number(url.searchParams.get('h')));
-  const id = await putMedia(env, bytes, mime, w, h);
-  console.log(JSON.stringify({ route: 'media_upload', site_id: site.id, ms: 0, status: 200 }));
-  return jsonOk({ media_id: id, w, h });
+  const name = sanitizeMediaName(url.searchParams.get('name'));
+  const dur = clampDur(Number(url.searchParams.get('dur')));
+  const id = await putMedia(env, bytes, mime, w, h, { kind, name, dur });
+  console.log(JSON.stringify({ route: 'media_upload', site_id: site.id, ms: 0, status: 200, kind }));
+  return jsonOk({ media_id: id, kind, w, h, name: kind === 'file' ? name : null, dur: kind === 'voice' ? dur : null });
 }
 
 // GET /api/media/:id — capability-URL access (unguessable 32-hex id), served
@@ -460,15 +492,15 @@ export async function handleMediaGet(request: Request, env: Env, id: string): Pr
   const got = await env.CACHE.getWithMetadata<MediaMeta>(mediaKey(id), 'arrayBuffer');
   if (!got.value) throw new ApiError(404, 'not_found', 'no media');
   const meta = got.metadata;
-  const mime = meta && MEDIA_MIMES.includes(meta.t) ? meta.t : 'application/octet-stream';
-  return new Response(got.value, {
-    headers: {
-      'content-type': mime,
-      'cache-control': 'public, max-age=31536000, immutable',
-      'x-content-type-options': 'nosniff',
-      'content-security-policy': "default-src 'none'; sandbox",
-    },
-  });
+  const mime = meta?.t ?? 'application/octet-stream';
+  const headers: Record<string, string> = {
+    'content-type': mime,
+    'cache-control': 'public, max-age=31536000, immutable',
+    'x-content-type-options': 'nosniff',
+    'content-security-policy': "default-src 'none'; sandbox",
+  };
+  if (mime === 'application/pdf') headers['content-disposition'] = 'inline'; // PDFs open in a viewer; audio plays in place
+  return new Response(got.value, { headers });
 }
 
 export async function lookupSite(env: Env, siteKey: string): Promise<SiteRow | null> {

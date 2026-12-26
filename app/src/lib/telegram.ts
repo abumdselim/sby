@@ -24,6 +24,22 @@ export interface TgDocument {
   file_id: string;
   file_name?: string;
   mime_type?: string;
+  file_size?: number;
+}
+
+export interface TgVoice {
+  file_id: string;
+  duration?: number;
+  mime_type?: string; // 'audio/ogg' — Telegram voice notes are Opus-in-Ogg
+  file_size?: number;
+}
+
+export interface TgAudio {
+  file_id: string;
+  duration?: number;
+  title?: string;
+  mime_type?: string;
+  file_size?: number;
 }
 
 export interface TgMessage {
@@ -35,11 +51,50 @@ export interface TgMessage {
   caption?: string; // media messages carry their words here
   photo?: TgPhotoSize[]; // progressive sizes, last = largest
   document?: TgDocument;
+  voice?: TgVoice;
+  audio?: TgAudio;
+  video?: { file_id?: string }; // present-but-unsupported kinds (kept on
+  sticker?: { file_id?: string }; // the type so the webhook gates can see
+  animation?: { file_id?: string }; // them and explain instead of silence)
+  video_note?: { file_id?: string };
   reply_to_message?: { message_id: number };
 }
 
 export function isImageDocument(msg: TgMessage): boolean {
   return !!msg.document && typeof msg.document.mime_type === 'string' && msg.document.mime_type.startsWith('image/');
+}
+
+/** Does the update carry a kind Standby can deliver (words, photo, voice,
+ *  audio or a document)? Gates route on this — anything else needs the
+ *  unsupported-media explanation, not silence. */
+export function hasSupportedContent(msg: TgMessage): boolean {
+  return !!(msg.text || msg.photo || msg.voice || msg.audio || msg.document);
+}
+
+/** Present-but-unsupported media kinds (video, sticker, animation, video
+ *  note): the owner gets an honest explanation card, never silence. */
+export function hasUnsupportedMedia(msg: TgMessage): boolean {
+  return !!(msg.video || msg.sticker || msg.animation || msg.video_note);
+}
+
+/** What an owner's REPLY carries, normalized for the store path:
+ *  photo  → largest photo variant, or an image document
+ *  voice  → a voice note (Telegram OGG/Opus) or an uploaded audio file —
+ *           both render as a playback bubble in the widget
+ *  file   → a document (bytes are re-sniffed: only PDF stores and serves)
+ *  null   → unsupported kind — caller explains. */
+export type OwnerMedia =
+  | { kind: 'photo'; fileId: string; w: number; h: number; name: null }
+  | { kind: 'voice'; fileId: string; dur: number; name: null }
+  | { kind: 'file'; fileId: string; name: string | null };
+
+export function pickOwnerMedia(msg: TgMessage): OwnerMedia | null {
+  const photo = pickTelegramPhoto(msg);
+  if (photo) return { kind: 'photo', fileId: photo.file_id, w: photo.width, h: photo.height, name: null };
+  if (msg.voice) return { kind: 'voice', fileId: msg.voice.file_id, dur: msg.voice.duration ?? 0, name: null };
+  if (msg.audio) return { kind: 'voice', fileId: msg.audio.file_id, dur: msg.audio.duration ?? 0, name: null };
+  if (msg.document) return { kind: 'file', fileId: msg.document.file_id, name: msg.document.file_name ?? null };
+  return null;
 }
 
 /** Largest photo variant Telegram attached (photos arrive small→large). */
@@ -131,19 +186,33 @@ function buildMultipart(fields: Record<string, string>, fileField: string, fileB
   return fd;
 }
 
-/** The photo twin of sendOwnerNotification: same 3-line card, delivered as
- *  sendPhoto with the visitor's image attached and the card as the caption
- *  (Bot API caption cap = 1024 chars, ours 800). The R1 anchor still works:
- *  sendPhoto returns the message_id the owner replies under. */
-export async function sendOwnerPhotoNotification(
+/** The media twin of sendOwnerNotification: same 3-line card, delivered as
+ *  sendPhoto / sendVoice / sendAudio / sendDocument with the visitor's media
+ *  attached and the card as the caption (Bot API caption cap = 1024 chars,
+ *  ours 800). The R1 anchor still works: every send method returns the
+ *  message_id the owner replies under.
+ *  Kind rules (Pass 19):
+ *    photo → sendPhoto
+ *    voice → sendVoice for OGG bytes (Telegram's voice-note contract), sendAudio
+ *            for the other recorders' formats (webm/mp4/mp3/wav — still a
+ *            playable audio player, just not a waveform voice note)
+ *    file  → sendDocument (PDF) with the display name as the file name */
+export interface OwnerMediaPayload {
+  bytes: Uint8Array;
+  mime: string;
+  kind: 'photo' | 'voice' | 'file';
+  name?: string | null;
+  dur?: number | null;
+}
+
+export async function sendOwnerMediaNotification(
   token: string,
   ownerChatId: number,
   visitorName: string,
   pageUrl: string | null,
   caption: string,
   sentAt: string,
-  photoBytes: Uint8Array,
-  photoMime: string,
+  media: OwnerMediaPayload,
 ): Promise<{ ok: boolean; messageId?: number; error?: string; retryAfter?: number }> {
   const name = escapeHtml(visitorName || 'Visitor');
   const when = escapeHtml(sentAt.slice(11, 16)); // HH:MM UTC
@@ -153,12 +222,43 @@ export async function sendOwnerPhotoNotification(
     `<b>${name}</b> (${when} UTC${page})\n` +
     (cap ? `${cap}\n` : '') +
     `↩ Reply under this notification — your reply goes straight to the visitor.`;
-  const r = await callBotApiMultipart<TgMessage>('sendPhoto', token, {
+  const common = {
     chat_id: String(ownerChatId),
     caption: card,
     parse_mode: 'HTML',
     reply_markup: JSON.stringify({ force_reply: true, selective: true }),
-  }, 'photo', photoBytes, photoMime, 'photo');
+  };
+
+  let method: string;
+  let fileField: string;
+  let fileName: string;
+  let extra: Record<string, string> = {};
+  if (media.kind === 'photo') {
+    method = 'sendPhoto';
+    fileField = 'photo';
+    fileName = 'photo';
+  } else if (media.kind === 'voice') {
+    if (media.mime === 'audio/ogg') {
+      method = 'sendVoice';
+      fileField = 'voice';
+      fileName = 'voice.ogg';
+      if (media.dur && media.dur > 0) extra = { duration: String(media.dur) };
+    } else {
+      // Chrome/Safari recorders produce webm/mp4 — sendAudio gives the owner
+      // a playable player; only Opus-in-Ogg earns the voice-note waveform.
+      method = 'sendAudio';
+      fileField = 'audio';
+      fileName = `recording.${media.mime === 'audio/mpeg' ? 'mp3' : media.mime === 'audio/wav' ? 'wav' : media.mime === 'audio/mp4' ? 'm4a' : 'webm'}`;
+      extra = { title: truncate(visitorName || 'Visitor', 64), performer: 'Website chat' };
+      if (media.dur && media.dur > 0) extra = { ...extra, duration: String(media.dur) };
+    }
+  } else {
+    method = 'sendDocument';
+    fileField = 'document';
+    fileName = media.name?.replace(/[\\/\u0000-\u001f]/g, '_').slice(0, 80) || 'file.pdf';
+  }
+
+  const r = await callBotApiMultipart<TgMessage>(method, token, { ...common, ...extra }, fileField, media.bytes, media.mime, fileName);
   if (r.ok && r.result) return { ok: true, messageId: r.result.message_id };
   return { ok: false, error: r.description, retryAfter: r.parameters?.retry_after };
 }

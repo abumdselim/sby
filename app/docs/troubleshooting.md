@@ -10,6 +10,15 @@ A visitor message reached Standby but its Telegram notification keeps failing. N
 **A visitor message never arrived in Telegram.**
 Check the dashboard: the site row must say **connected**, not **setup**. If it says setup, open the wizard's Start link again (shared sites: the link opens @standbyimbot with your site key — just press Start; own-bot sites: same, on your own bot). Messages that arrived while the site was unclaimed are not lost — they sit in the outbox queue and deliver after you claim (within ~5 minutes).
 
+**What can visitors and I exchange through the chat?**
+Text, photos, voice notes and PDF files — in both directions. Visitors attach images (auto-resized), record voice notes with the 🎙 button (up to 2 minutes) and attach PDFs via 📎 → File. Owners reply under a notification with any of the same: a photo, a voice note (recorded in Telegram as usual), an audio file or a PDF — each lands in that visitor's chat window. Anything else (video, stickers, non-PDF documents) can't be forwarded: the bot tells you so instead of silently dropping it. If a visitor's browser is very old the 🎙 button simply doesn't appear (no MediaRecorder), and old Safari versions that can't play Ogg/Opus show an open-download link for voice notes instead of an inline player.
+
+**A visitor's voice note reached me as an audio file, not a voice bubble.**
+Telegram only renders a true voice note (with waveform) for Opus-in-OGG audio. Firefox's recorder produces exactly that; Chrome/Edge/Android produce WebM — Standby sends those via sendAudio so they still arrive playable, just as an audio player. Nothing is lost either way.
+
+**My voice/photo/PDF reply didn't reach the visitor.**
+Same rules as text replies: it must be sent **directly under the customer's notification card**. Large files over 2 MB can't ride through — the visitor gets the caption text with an emoji marker (📷 / 🎙 / 📎) and you can re-send the content another way. A PDF under 2 MB arrives as a tappable file card in their chat window.
+
 **I replied in Telegram but the visitor didn't get it.**
 You must reply **directly under the customer's notification card** (the “↩ Reply under this notification” hint marks it). A bare message typed into the chat goes nowhere — by design, so replies can never be broadcast to the wrong visitor. If you forwarded or deleted the card, the bot will tell you it couldn't match the reply.
 

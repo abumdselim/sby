@@ -1,6 +1,8 @@
-// Standby — media (photo) helpers shared by the upload path, the serve path
-// and the Telegram photo flows. Storage contract (Pass 17):
-//   - bytes live in KV under `media:<32-hex-id>` with { t, w, h } metadata
+// Standby — media helpers shared by the upload path, the serve path
+// and the Telegram media flows. Storage contract (Pass 17, extended in
+// Pass 19 to voice notes and PDF files):
+//   - bytes live in KV under `media:<32-hex-id>` with { t, w, h, k, n, d }
+//     metadata (k = kind, n = display name for files, d = audio duration)
 //   - 90-day expirationTtl keeps the 1 GB free KV bounded
 //   - ids are unguessable (newId) → capability-URL access model, same trust
 //     rule as site keys and user ids: possession = access
@@ -13,10 +15,17 @@ export const MEDIA_ID_RE = /^[0-9a-f]{32}$/;
 export const MEDIA_MIMES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 export type MediaMime = (typeof MEDIA_MIMES)[number];
 
+/** The three kinds a chat message can carry. Old KV/D1 rows without a kind
+ *  are photos (Pass 17 world) — kindFromMeta keeps that promise. */
+export type MediaKind = 'photo' | 'voice' | 'file';
+
 export interface MediaMeta {
-  t: MediaMime;
+  t: string; // sniffed content-type
   w: number;
   h: number;
+  k?: MediaKind; // absent on Pass 17 rows → photo
+  n?: string; // display name (file kind only)
+  d?: number; // audio duration seconds (voice kind only)
 }
 
 /** MediaRef — what travels with a message (D1 column → API → widget). */
@@ -24,6 +33,14 @@ export interface MediaRef {
   id: string;
   w: number;
   h: number;
+  kind?: MediaKind | null;
+  name?: string | null;
+  dur?: number | null;
+}
+
+/** Back-compat: a stored row with no kind metadata is a photo. */
+export function kindFromMeta(meta: MediaMeta | null | undefined): MediaKind {
+  return meta?.k ?? 'photo';
 }
 
 export function mediaKey(id: string): string {
@@ -39,18 +56,77 @@ export function sniffImage(b: Uint8Array): MediaMime | null {
   return null;
 }
 
+/** Audio magic bytes the widget recorder and Telegram actually produce:
+ *  OggS (Firefox voice, every Telegram voice note), EBML/webm (Chrome,
+ *  Edge, Android recorders), MP3 (ID3 or raw frame sync), RIFF/WAVE and
+ *  ftyp (Safari records audio/mp4). One shared allowlist for both the
+ *  upload path and the owner-reply download path. */
+export function sniffAudio(b: Uint8Array): string | null {
+  if (b.length < 12) return null;
+  if (b[0] === 0x4f && b[1] === 0x67 && b[2] === 0x67 && b[3] === 0x53) return 'audio/ogg'; // OggS
+  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'audio/webm'; // EBML
+  if (b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) return 'audio/mpeg'; // ID3
+  if (b[0] === 0xff && (b[1] === 0xfb || b[1] === 0xf3 || b[1] === 0xf2 || b[1] === 0xe3)) return 'audio/mpeg';
+  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x41 && b[10] === 0x56 && b[11] === 0x45) return 'audio/wav'; // RIFF…WAVE
+  if (b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70) return 'audio/mp4'; // ftyp box (Safari MediaRecorder)
+  return null;
+}
+
+/** PDF magic: `%PDF-` — the one document kind allowed. */
+export function sniffPdf(b: Uint8Array): boolean {
+  return b.length >= 5 && b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46 && b[4] === 0x2d;
+}
+
+/** The sniff for a declared kind: photo → image, voice → audio, file → PDF.
+ *  Cross-kind bytes are rejected (a PNG claimed as voice never lands in KV). */
+export function sniffForKind(b: Uint8Array, kind: MediaKind): string | null {
+  if (kind === 'photo') return sniffImage(b);
+  if (kind === 'voice') return sniffAudio(b);
+  return sniffPdf(b) ? 'application/pdf' : null;
+}
+
 /** Server-side sanity for client-declared dimensions (layout hints only). */
 export function clampDim(v: number): number {
   return Number.isFinite(v) ? Math.min(10000, Math.max(0, Math.round(v))) : 0;
 }
 
+/** File display name: trimmed, ≤80 chars, no control chars — rendered in the
+ *  widget file card and the Telegram caption. Cosmetic only (never used for
+ *  storage paths or content decisions, which stay magic-byte-driven). */
+export function sanitizeMediaName(name: string | null | undefined): string | null {
+  if (!name) return null;
+  const clean = name.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80);
+  return clean || null;
+}
+
+/** Audio duration seconds (player hint). */
+export function clampDur(v: number): number {
+  return Number.isFinite(v) ? Math.min(600, Math.max(0, Math.round(v))) : 0;
+}
+
 /** Store bytes; returns the media id. Throws on KV failure (caller decides
  *  whether that's fatal — visitor upload: 500; telegram receive: degrade). */
-export async function putMedia(env: { CACHE: KVNamespace }, bytes: Uint8Array, mime: MediaMime, w: number, h: number): Promise<string> {
+export async function putMedia(
+  env: { CACHE: KVNamespace },
+  bytes: Uint8Array,
+  mime: string,
+  w: number,
+  h: number,
+  opts?: { kind?: MediaKind; name?: string | null; dur?: number },
+): Promise<string> {
   const { newId } = await import('./types');
   const id = newId();
+  const kind = opts?.kind ?? 'photo';
+  const meta: MediaMeta = {
+    t: mime,
+    w: clampDim(w),
+    h: clampDim(h),
+    k: kind,
+    ...(kind === 'file' && sanitizeMediaName(opts?.name) ? { n: sanitizeMediaName(opts?.name)! } : {}),
+    ...(kind === 'voice' && opts?.dur ? { d: clampDur(opts.dur) } : {}),
+  };
   await env.CACHE.put(mediaKey(id), bytes, {
-    metadata: { t: mime, w: clampDim(w), h: clampDim(h) } satisfies MediaMeta,
+    metadata: meta,
     expirationTtl: MEDIA_TTL_SEC,
   });
   return id;

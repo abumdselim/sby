@@ -18,6 +18,7 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import type { Env } from '../lib/types';
+import type { MediaRef } from '../lib/media';
 
 export interface RateResult {
   allowed: boolean;
@@ -29,7 +30,7 @@ export interface RoomEvent {
   text: string;
   message_id: string | null;
   telegram_message_id: number | null;
-  media: { id: string; w: number; h: number } | null;
+  media: MediaRef | null;
   seq: number;
   created_at: string;
 }
@@ -65,6 +66,12 @@ export class SessionRoom extends DurableObject {
       await this.ctx.storage.sql.exec(`ALTER TABLE events ADD COLUMN media_id TEXT`);
       await this.ctx.storage.sql.exec(`ALTER TABLE events ADD COLUMN media_w INTEGER`);
       await this.ctx.storage.sql.exec(`ALTER TABLE events ADD COLUMN media_h INTEGER`);
+    }
+    // Pass 19: kind/name/dur on live DOs (same idempotent guard).
+    if (!cols.includes('media_kind')) {
+      await this.ctx.storage.sql.exec(`ALTER TABLE events ADD COLUMN media_kind TEXT`);
+      await this.ctx.storage.sql.exec(`ALTER TABLE events ADD COLUMN media_name TEXT`);
+      await this.ctx.storage.sql.exec(`ALTER TABLE events ADD COLUMN media_dur INTEGER`);
     }
   }
 
@@ -128,19 +135,22 @@ export class SessionRoom extends DurableObject {
     text: string,
     messageId: string,
     telegramMessageId: number | null,
-    media?: { id: string; w: number; h: number } | null,
+    media?: MediaRef | null,
   ): Promise<void> {
     await this.init();
     const m = media ?? null;
     this.ctx.storage.sql.exec(
-      `INSERT INTO events (type, text, message_id, telegram_message_id, media_id, media_w, media_h, created_at)
-       VALUES ('owner_message', ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO events (type, text, message_id, telegram_message_id, media_id, media_w, media_h, media_kind, media_name, media_dur, created_at)
+       VALUES ('owner_message', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       text,
       messageId,
       telegramMessageId,
       m?.id ?? null,
       m?.w ?? null,
       m?.h ?? null,
+      m?.kind ?? null,
+      m?.name ?? null,
+      m?.dur ?? null,
       new Date().toISOString(),
     );
     const row = this.ctx.storage.sql
@@ -171,7 +181,7 @@ export class SessionRoom extends DurableObject {
   async eventsAfter(seq: number): Promise<RoomEvent[]> {
     await this.init();
     const rows = this.ctx.storage.sql
-      .exec(`SELECT seq, type, text, message_id, telegram_message_id, media_id, media_w, media_h, created_at
+      .exec(`SELECT seq, type, text, message_id, telegram_message_id, media_id, media_w, media_h, media_kind, media_name, media_dur, created_at
              FROM events WHERE seq > ? ORDER BY seq ASC LIMIT 50`, seq)
       .toArray();
     return rows.map((r) => {
@@ -184,7 +194,14 @@ export class SessionRoom extends DurableObject {
         telegram_message_id: row.telegram_message_id === null ? null : Number(row.telegram_message_id),
         media: row.media_id === null || row.media_id === undefined
           ? null
-          : { id: String(row.media_id), w: Number(row.media_w ?? 0), h: Number(row.media_h ?? 0) },
+          : {
+              id: String(row.media_id),
+              w: Number(row.media_w ?? 0),
+              h: Number(row.media_h ?? 0),
+              kind: (row.media_kind ?? 'photo') as MediaRef['kind'],
+              name: row.media_name === null || row.media_name === undefined ? null : String(row.media_name),
+              dur: row.media_dur === null || row.media_dur === undefined ? null : Number(row.media_dur),
+            },
         seq: Number(row.seq),
         created_at: String(row.created_at),
       };

@@ -95,6 +95,22 @@ Send a visitor message. Idempotent by `client_message_id`; optional `name`/`emai
 - Owner's daily quota exhausted: `200` with `soft_fail: true` (stored, not notified).
 - Rate limits → `429`, `error.code = "rate_limited"`, plus `retryAfterMs`.
 
+### `POST /api/chat/media?site_key=KEY&kind=photo|voice|file`
+Upload raw media bytes (≤2 MB) with the signed session cookie. The `kind`
+decides the magic-byte sniff — kind and bytes must match or it's a `400`:
+- `photo` (default — back-compat for cached Pass 17 widgets): JPEG / PNG / WebP. The widget pre-resizes to ≤1280px JPEG; `w`/`h` params are layout hints.
+- `voice`: OggS (Firefox's OGG/Opus, every Telegram voice note), EBML/WebM (Chrome, Edge, Android), MP3, WAV, M4A/ftyp (Safari). `dur` = recorded seconds (player hint).
+- `file`: `%PDF-` only — the one document kind. `name` = display name (sanitized, ≤80 chars, rendered in the file card and the Telegram caption).
+```json
+{ "ok": true, "media_id": "32-hex", "kind": "voice", "w": 0, "h": 0, "name": null, "dur": 12 }
+```
+Rate limits: media-specific windows in the same DOs (10/min + 30/day per session, 30/min per IP).
+
+### `GET /api/media/:id`
+Capability-URL serve (unguessable 32-hex id): immutable + edge-cached,
+`nosniff`, sandbox CSP, content-type from the stored sniff; PDFs serve
+`inline` so they open in the browser's viewer. 90-day TTL.
+
 ### `GET /api/chat/poll?site_key=KEY&after=ISO`
 Messages for the signed session after a cursor (max 25). The widget calls
 this adaptively (5 s → 40 s backoff, paused while hidden) — it is not a fixed

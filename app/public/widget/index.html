@@ -60,6 +60,28 @@
             color: var(--muted); font-size: 16px; cursor: pointer; flex: 0 0 auto; }
   #attach:hover { color: var(--accent); }
   #attach.sending { opacity: .5; pointer-events: none; }
+  #mic { width: 32px; height: 36px; border-radius: 8px; border: 0; background: transparent;
+         color: var(--muted); font-size: 15px; cursor: pointer; flex: 0 0 auto; }
+  #mic:hover { color: var(--accent); }
+  #mic.rec { color: #ef4444; animation: pulse 1.2s infinite; }
+  #mic:disabled { opacity: .4; cursor: default; }
+  @keyframes pulse { 50% { opacity: .45; } }
+  .composer { position: relative; }
+  #attachmenu { position: absolute; bottom: 54px; left: 8px; background: var(--card); border: 1px solid var(--border);
+                border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.4); display: flex; flex-direction: column;
+                padding: 4px; z-index: 20; min-width: 130px; }
+  #attachmenu button { background: none; border: 0; color: var(--text); font-size: 13px; padding: 9px 12px;
+                        cursor: pointer; text-align: left; border-radius: 7px; white-space: nowrap; }
+  #attachmenu button:hover { background: rgba(27,124,247,.16); }
+  #rectime { display: none; font-size: 11.5px; color: #ef4444; padding: 3px 14px 0; }
+  #rectime.on { display: block; }
+  .msg .voice { display: block; width: 200px; max-width: 100%; height: 38px; }
+  .msg .filecard { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; padding: 8px 12px;
+                   border: 1px solid var(--border); border-radius: 9px; background: rgba(255,255,255,.04);
+                   color: var(--text); text-decoration: none; font-size: 13px; overflow: hidden;
+                   text-overflow: ellipsis; white-space: nowrap; }
+  .msg.visitor .filecard { border-color: rgba(255,255,255,.4); color: #fff; }
+  .msg .filecard:hover { border-color: var(--accent); }
   .msg.media { padding: 4px 4px 6px; }
   .msg .pic { display: block; max-width: 100%; max-height: 240px; width: auto; border-radius: 9px;
               cursor: zoom-in; background: rgba(255,255,255,.06); }
@@ -96,12 +118,19 @@
   </div>
   <form class="composer" id="composer">
     <input type="file" id="file" accept="image/jpeg,image/png,image/webp" hidden>
-    <button id="attach" type="button" aria-label="Attach photo">📎</button>
+    <input type="file" id="pdffile" accept="application/pdf,.pdf" hidden>
+    <div id="attachmenu" hidden>
+      <button id="pick-photo" type="button">🖼 Photo</button>
+      <button id="pick-file" type="button">📄 File (PDF)</button>
+    </div>
+    <button id="attach" type="button" aria-label="Attach">📎</button>
+    <button id="mic" type="button" aria-label="Record a voice note" hidden>🎙</button>
     <input id="text" maxlength="2000" placeholder="Type a message…" aria-label="Message" autocomplete="off">
     <input type="text" name="website" id="website" tabindex="-1" autocomplete="off"
            style="position:absolute;left:-9999px;top:-9999px" aria-hidden="true">
     <button id="send" type="submit" aria-label="Send">➤</button>
   </form>
+  <div id="rectime" role="status">● Recording — tap 🎙 again to send</div>
 </div>
 <div id="lightbox" role="dialog" aria-label="Photo preview"><img id="lightbox-img" alt="Photo preview"></div>
 <script src="./app.js" defer></script>

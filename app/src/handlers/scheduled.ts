@@ -7,8 +7,8 @@
 import type { Env } from '../lib/types';
 import { newId, nowIso } from '../lib/types';
 import { openSecret } from '../lib/crypto';
-import { sendOwnerNotification, sendOwnerPhotoNotification } from '../lib/telegram';
-import { mediaKey, sniffImage, type MediaMeta } from '../lib/media';
+import { sendOwnerNotification, sendOwnerMediaNotification } from '../lib/telegram';
+import { mediaKey, sniffForKind, kindFromMeta, type MediaMeta, type MediaKind } from '../lib/media';
 import { markDelivered, markAttemptFailed, MAX_ATTEMPTS } from '../lib/outbox';
 
 const DRAIN_BATCH = 100;
@@ -110,26 +110,31 @@ export async function attemptPendingRow(env: Env, row: PendingRowWithSite): Prom
   }
 }
 
-/** One delivery attempt for a pending message — photo when the bytes are
- *  still in KV (90-day TTL outlives the 24 h park), text card otherwise.
- *  The caption is never dropped: a KV miss sends the words alone. */
+/** One delivery attempt for a pending message — the stored media kind
+ *  decides the send method (photo / voice / audio / document); a KV miss
+ *  (90-day TTL outlives the 24 h park, but belt-and-braces) degrades to the
+ *  text card with the kind's emoji. The caption is never dropped. */
 async function sendPendingNotification(
   env: Env,
   token: string,
   chatId: number,
-  msg: { text: string; created_at: string; page_url: string | null; display_name: string | null; media_id: string | null },
+  msg: { text: string; created_at: string; page_url: string | null; display_name: string | null; media_id: string | null; media_kind: MediaKind | null; media_name: string | null },
 ): Promise<{ ok: boolean; messageId?: number; error?: string; retryAfter?: number }> {
   const name = msg.display_name ?? 'Visitor';
   if (msg.media_id) {
     const got = await env.CACHE.getWithMetadata<MediaMeta>(mediaKey(msg.media_id), 'arrayBuffer');
     if (got.value && got.metadata) {
       const bytes = new Uint8Array(got.value);
-      const mime = sniffImage(bytes);
+      const kind: MediaKind = msg.media_kind ?? kindFromMeta(got.metadata);
+      const mime = sniffForKind(bytes, kind);
       if (mime) {
-        return sendOwnerPhotoNotification(token, chatId, name, msg.page_url, msg.text, msg.created_at, bytes, mime);
+        return sendOwnerMediaNotification(token, chatId, name, msg.page_url, msg.text, msg.created_at, {
+          bytes, mime, kind, name: msg.media_name ?? got.metadata.n ?? null, dur: got.metadata.d ?? null,
+        });
       }
     }
-    return sendOwnerNotification(token, chatId, name, msg.page_url, msg.text || '📷', msg.created_at);
+    const emoji = (msg.media_kind ?? 'photo') === 'voice' ? '🎙 Voice message' : (msg.media_kind === 'file' ? `📎 ${msg.media_name ?? 'File'}` : '📷');
+    return sendOwnerNotification(token, chatId, name, msg.page_url, msg.text || emoji, msg.created_at);
   }
   return sendOwnerNotification(token, chatId, name, msg.page_url, msg.text, msg.created_at);
 }
@@ -190,16 +195,16 @@ async function drainMemberCopy(env: Env, row: PendingRow & { owner_chat_id: numb
 async function loadPendingMessage(
   env: Env,
   chatMessageId: string,
-): Promise<{ text: string; created_at: string; page_url: string | null; display_name: string | null; media_id: string | null } | null> {
+): Promise<{ text: string; created_at: string; page_url: string | null; display_name: string | null; media_id: string | null; media_kind: MediaKind | null; media_name: string | null } | null> {
   return env.DB.prepare(
-    `SELECT m.text, m.created_at, s.page_url, v.display_name, m.media_id
+    `SELECT m.text, m.created_at, s.page_url, v.display_name, m.media_id, m.media_kind, m.media_name
      FROM chat_messages m
      JOIN sessions s ON s.id = m.session_id
      JOIN visitors v ON v.id = s.visitor_id
      WHERE m.id = ?`,
   )
     .bind(chatMessageId)
-    .first<{ text: string; created_at: string; page_url: string | null; display_name: string | null; media_id: string | null }>();
+    .first<{ text: string; created_at: string; page_url: string | null; display_name: string | null; media_id: string | null; media_kind: MediaKind | null; media_name: string | null }>();
 }
 
 /** Per-site daily rollup in ONE upsert per site — never per message, never KV

@@ -30,6 +30,12 @@
     leadPhone: document.getElementById('lead-phone'),
     attach: document.getElementById('attach'),
     file: document.getElementById('file'),
+    pdffile: document.getElementById('pdffile'),
+    attachMenu: document.getElementById('attachmenu'),
+    pickPhoto: document.getElementById('pick-photo'),
+    pickFile: document.getElementById('pick-file'),
+    mic: document.getElementById('mic'),
+    rectime: document.getElementById('rectime'),
     lightbox: document.getElementById('lightbox'),
     lightboxImg: document.getElementById('lightbox-img'),
   };
@@ -73,6 +79,13 @@
   // same row arriving twice via poll + WebSocket replay (images especially:
   // a duplicated <img> doubles KV reads for nothing).
   var seen = {};
+  // Resolve a media id into a playable URL: optimistic bubbles use the
+  // local blob: URL; real ids are 32-hex → /api/media/:id capability URL.
+  function mediaSrc(id) {
+    if (typeof id !== 'string') return null;
+    if (id.indexOf('blob:') === 0) return id;
+    return /^[0-9a-f]{32}$/.test(id) ? base + '/api/media/' + id : null;
+  }
   function addMsg(m, pending) {
     if (m.id) {
       if (seen[m.id]) return null;
@@ -81,10 +94,10 @@
     var div = document.createElement('div');
     div.className = 'msg ' + m.role + (pending ? ' pending' : '');
     if (m.media && typeof m.media.id === 'string') {
-      div.className += ' media';
-      var src = m.media.id.indexOf('blob:') === 0 ? m.media.id
-        : (/^[0-9a-f]{32}$/.test(m.media.id) ? base + '/api/media/' + m.media.id : null);
-      if (src) {
+      var kind = m.media.kind || 'photo'; // old rows: media without a kind = photo
+      var src = mediaSrc(m.media.id);
+      if (src && kind === 'photo') {
+        div.className += ' media';
         var img = document.createElement('img');
         img.className = 'pic';
         img.alt = 'photo';
@@ -102,6 +115,33 @@
           if (!m.text) div.appendChild(document.createTextNode('📷'));
         });
         div.appendChild(img);
+      } else if (src && kind === 'voice') {
+        div.className += ' media';
+        var au = document.createElement('audio');
+        au.className = 'voice';
+        au.controls = true;
+        au.preload = 'metadata';
+        au.src = src;
+        au.addEventListener('error', function () {
+          // Unplayable codec (old Safari has no Ogg/Opus) or expired media:
+          // offer the bytes as a download link instead of a broken box.
+          au.remove();
+          var dlu = document.createElement('a');
+          dlu.href = src;
+          dlu.target = '_blank';
+          dlu.rel = 'noopener';
+          dlu.className = 'filecard';
+          dlu.textContent = '🎙 Voice message — open';
+          div.appendChild(dlu);
+        });
+        div.appendChild(au);
+      } else if (kind === 'file') {
+        div.className += ' media';
+        var fa = document.createElement('a');
+        fa.className = 'filecard';
+        if (src) { fa.href = src; fa.target = '_blank'; fa.rel = 'noopener'; }
+        fa.textContent = '📄 ' + (m.media.name || 'File.pdf');
+        div.appendChild(fa);
       }
     }
     if (m.text) div.appendChild(document.createTextNode(m.text));
@@ -241,12 +281,25 @@
     }, { once: true });
   }
 
-  // ---- photo exchange (Pass 17) ----
-  // 📎 → file → canvas-resize to ≤1280px JPEG (strips EXIF as a side effect)
-  // → POST /api/chat/media (raw bytes, signed session cookie) → POST /api/chat
-  // with {media_id, caption}. The optimistic bubble previews the LOCAL blob —
-  // the visitor sees their own photo instantly, zero extra KV reads.
-  el.attach.addEventListener('click', function () { el.file.click(); });
+  // ---- media exchange (Pass 17 photos, Pass 19 voice + PDF files) ----
+  // 📎 opens a menu (Photo / File). Photos: canvas-resize to ≤1280px JPEG
+  // (strips EXIF). Files: PDF only, ≤2 MB, straight through. Voice: 🎙 below
+  // — see the recorder section. All three: POST /api/chat/media (raw bytes,
+  // signed session cookie, kind param) → POST /api/chat with {media_id,
+  // caption}. The optimistic bubble previews the LOCAL blob — the visitor
+  // sees their own media instantly, zero extra KV reads.
+  el.attach.addEventListener('click', function (ev) {
+    ev.stopPropagation();
+    el.attachMenu.hidden = !el.attachMenu.hidden;
+  });
+  document.addEventListener('click', function (ev) {
+    if (!el.attachMenu.hidden && !el.attachMenu.contains(ev.target) && ev.target !== el.attach) {
+      el.attachMenu.hidden = true;
+    }
+  });
+  el.pickPhoto.addEventListener('click', function () { el.attachMenu.hidden = true; el.file.click(); });
+  el.pickFile.addEventListener('click', function () { el.attachMenu.hidden = true; el.pdffile.click(); });
+
   el.file.addEventListener('change', function () {
     var f = el.file.files && el.file.files[0];
     el.file.value = '';
@@ -264,10 +317,10 @@
       var caption = el.text.value.trim();
       el.text.value = '';
       var localUrl = URL.createObjectURL(blob);
-      var bubble = addMsg({ role: 'visitor', text: caption, media: { id: localUrl, w: w, h: h }, created_at: new Date().toISOString() }, true);
+      var bubble = addMsg({ role: 'visitor', text: caption, media: { id: localUrl, w: w, h: h, kind: 'photo' }, created_at: new Date().toISOString() }, true);
       el.attach.classList.add('sending');
       el.send.disabled = true;
-      uploadPhoto(blob, w, h).then(function (r) {
+      uploadMedia(blob, 'photo', null, null, w, h).then(function (r) {
         el.attach.classList.remove('sending');
         el.send.disabled = false;
         if (!r || !r.ok || !r.media_id) { failMedia(bubble, localUrl); return; }
@@ -276,14 +329,127 @@
     });
   });
 
-  function uploadPhoto(blob, w, h) {
-    var q = '?site_key=' + encodeURIComponent(siteKey) + '&w=' + w + '&h=' + h;
+  el.pdffile.addEventListener('change', function () {
+    var f = el.pdffile.files && el.pdffile.files[0];
+    el.pdffile.value = '';
+    if (!f || !state.sessionId) return;
+    if (f.type !== 'application/pdf' && !/\.pdf$/i.test(f.name)) {
+      systemLine('PDF files only.');
+      return;
+    }
+    if (f.size > 2 * 1024 * 1024) {
+      systemLine('That file is too large — 2 MB maximum.');
+      return;
+    }
+    var caption = el.text.value.trim();
+    el.text.value = '';
+    var localUrl = URL.createObjectURL(f);
+    var bubble = addMsg({ role: 'visitor', text: caption, media: { id: localUrl, kind: 'file', name: f.name } }, true);
+    el.attach.classList.add('sending');
+    el.send.disabled = true;
+    uploadMedia(f, 'file', f.name).then(function (r) {
+      el.attach.classList.remove('sending');
+      el.send.disabled = false;
+      if (!r || !r.ok || !r.media_id) { failMedia(bubble, localUrl); return; }
+      postChat({ media_id: r.media_id, text: caption }, bubble, localUrl);
+    });
+  });
+
+  function uploadMedia(blob, kind, name, dur, w, h) {
+    var q = '?site_key=' + encodeURIComponent(siteKey) + '&kind=' + kind;
+    if (name) q += '&name=' + encodeURIComponent(name);
+    if (dur) q += '&dur=' + dur;
+    if (w) q += '&w=' + w + '&h=' + h;
     return fetch(base + '/api/chat/media' + q, {
       method: 'POST',
       credentials: 'include',
-      headers: { 'content-type': blob.type || 'image/jpeg' },
+      headers: { 'content-type': blob.type || 'application/octet-stream' },
       body: blob,
     }).then(function (r) { return r.json(); }).catch(function () { return null; });
+  }
+
+  // ---- voice recorder (Pass 19) ----
+  // Tap 🎙 → record → tap again (or 120 s auto-stop) → upload → send.
+  // The recorder's mime decides what Telegram gets: Firefox's OGG/Opus
+  // arrives as a true voice note, Chrome's webm as a playable audio file —
+  // the server sniff accepts both. Missing MediaRecorder → the button
+  // stays hidden (no broken affordance).
+  var rec = { mr: null, stream: null, chunks: [], t0: 0, stopper: null, active: false, mime: '' };
+  var MR = window.MediaRecorder;
+  if (MR && typeof MR.isTypeSupported === 'function') {
+    var mimes = ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
+    for (var mi = 0; mi < mimes.length; mi++) {
+      try { if (MR.isTypeSupported(mimes[mi])) { rec.mime = mimes[mi]; break; } } catch (e) {}
+    }
+    if (rec.mime) el.mic.hidden = false;
+  }
+
+  el.mic.addEventListener('click', function () {
+    if (rec.active) { stopRecording(); return; }
+    startRecording();
+  });
+
+  function startRecording() {
+    if (!state.sessionId) return;
+    var finish = function (stream) {
+      rec.stream = stream;
+      try { rec.mr = new MR(stream, rec.mime ? { mimeType: rec.mime } : undefined); }
+      catch (e) { rec.mr = new MR(stream); }
+      rec.chunks = [];
+      rec.mr.addEventListener('dataavailable', function (ev) {
+        if (ev.data && ev.data.size) rec.chunks.push(ev.data);
+      });
+      rec.mr.addEventListener('stop', function () { finishRecording(); }, { once: true });
+      rec.mr.start(250);
+      rec.t0 = Date.now();
+      rec.active = true;
+      el.mic.classList.add('rec');
+      el.rectime.classList.add('on');
+      rec.stopper = setTimeout(stopRecording, 120000); // hard cap: 2 minutes
+    };
+    var fail = function () {
+      systemLine('Microphone permission is needed for voice notes.');
+    };
+    try {
+      var getUserMedia = (navigator.mediaDevices && navigator.mediaDevices.getUserMedia)
+        ? navigator.mediaDevices.getUserMedia({ audio: true })
+        : Promise.reject(new Error('no mediaDevices'));
+      getUserMedia.then(finish).catch(fail);
+    } catch (e) { fail(); }
+  }
+
+  function stopRecording() {
+    clearTimeout(rec.stopper);
+    try { rec.mr && rec.mr.state !== 'inactive' && rec.mr.stop(); } catch (e) {}
+  }
+
+  function finishRecording() {
+    var durSec = Math.max(0, Math.round((Date.now() - rec.t0) / 1000));
+    if (rec.stream) { rec.stream.getTracks().forEach(function (t) { t.stop(); }); rec.stream = null; }
+    rec.active = false;
+    el.mic.classList.remove('rec');
+    el.rectime.classList.remove('on');
+    var blob = new Blob(rec.chunks, { type: rec.mime || 'audio/webm' });
+    if (durSec < 1 || !blob.size) {
+      systemLine('Recording too short — hold the mic a little longer.');
+      return;
+    }
+    if (blob.size > 2 * 1024 * 1024) {
+      systemLine('That voice note is too long — keep it under 2 minutes.');
+      return;
+    }
+    var caption = el.text.value.trim();
+    el.text.value = '';
+    var localUrl = URL.createObjectURL(blob);
+    var bubble = addMsg({ role: 'visitor', text: caption, media: { id: localUrl, kind: 'voice', dur: durSec }, created_at: new Date().toISOString() }, true);
+    el.mic.disabled = true;
+    el.send.disabled = true;
+    uploadMedia(blob, 'voice', null, durSec).then(function (r) {
+      el.mic.disabled = false;
+      el.send.disabled = false;
+      if (!r || !r.ok || !r.media_id) { failMedia(bubble, localUrl); return; }
+      postChat({ media_id: r.media_id, text: caption }, bubble, localUrl);
+    });
   }
 
   function postChat(extra, bubble, localUrl) {
@@ -337,7 +503,7 @@
   function failMedia(bubble, localUrl) {
     bubble.remove();
     if (localUrl) URL.revokeObjectURL(localUrl);
-    systemLine('Could not send the photo — try again.');
+    systemLine('Could not send that attachment — try again.');
   }
 
   function toJpeg(file, cb) {

@@ -2,8 +2,8 @@
 
 > A chat widget for any website that delivers visitor messages to the owner's
 > Telegram — visitors chat on the site, the owner answers from Telegram,
-> replies are routed back to the exact visitor by anchored reply, photos flow
-> both ways. One Cloudflare Worker on the free tier.
+> replies are routed back to the exact visitor by anchored reply, photos,
+> voice notes and PDF files flow both ways. One Cloudflare Worker on the free tier.
 
 ## Install with an AI agent
 

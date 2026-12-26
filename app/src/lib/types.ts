@@ -154,6 +154,8 @@ export interface ChatMessageRow {
   media_id: string | null; // KV media:<id> (photo exchange, Pass 17)
   media_w: number | null;
   media_h: number | null;
+  media_kind: 'photo' | 'voice' | 'file' | null; // Pass 19; NULL = photo (Pass 17 rows)
+  media_name: string | null; // display name for the file kind
   created_at: string;
 }
 
