@@ -250,3 +250,12 @@ The Deferred list's last line: "the webhook that auto-upgrades is deployed; what
 - ✅ Hero chips adjusted for the SaaS convention ("No credit card required" replaces the 2 KB chip — the stat lives in the strip); line-height tightened to 1.6 for Latin text; `lang="en"` + English meta/OG.
 - ✅ Verified headless at 1280px (`scrollWidth == clientWidth`, 1280) and 375px (375 == 375, no overflow); the Pass 13 `min-width: 0` grid fix is carried in the CSS so the install band can't blow out. Full-page screenshots inspected for both widths.
 - ✅ No code-path changes — static page only; 123 tests and L1–L7 budgets untouched; deployed and verified live (https://try.standby.im/).
+
+## Pass 15 — concise copy, bigger/bolder type (2026-12-26)
+
+"make it straight forward / ফন্ট বড় / কম কথায় সব কথা / ভিজ্যুয়াল সহ" — same structure and every topic kept, but the page now reads at a glance:
+
+- ✅ Typography scaled up across the board: h1 → clamp(2.5rem, 6vw, 4rem) w800, h2 → clamp(1.9rem, 4.4vw, 2.75rem), body 16.5px, feature titles 19.5px w800, stats up to 2.6rem, bigger buttons/nav/FAQ; line-height tightened to 1.55.
+- ✅ Copy cut to one line per item, nothing dropped: 12 feature cards, 4 steps, security items, comparison cells, plan lists, FAQ answers — all shortened; section subheads are one sentence.
+- ✅ Honesty section became 3 scannable cards (Free tier · ~5,300/day measured · $5/mo escape hatch) with the same numbers; all visuals kept (hero browser+Telegram mock, stack pills, flow diagram, side-by-side round-trip, snippet, comparison table).
+- ✅ Verified headless at 1280px and 375px (scrollWidth == clientWidth both); full-page screenshots inspected. Deployed; 123 tests and code paths untouched.

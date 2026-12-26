@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Standby — Your website's chat, answered from Telegram</title>
-<meta name="description" content="Visitors chat on your site, messages land in your Telegram instantly, and your reply reaches exactly the right visitor in real time. Two lines of code, no new app, free tier.">
+<meta name="description" content="Visitor clicks your chat button. Message lands in your Telegram. Reply under it — the answer reaches exactly that visitor. Two lines of code, free tier.">
 <meta property="og:title" content="Standby — Your website's chat, answered from Telegram">
 <meta property="og:description" content="One script tag. Nothing for visitors to install. Telegram is your inbox — replies anchor to the exact visitor, every time.">
 <meta property="og:image" content="/brand/og-image.png">
@@ -29,24 +29,24 @@
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html { scroll-behavior: smooth; }
   body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-         background: var(--bg); color: var(--body); font-size: 16px; line-height: 1.6;
+         background: var(--bg); color: var(--body); font-size: 16.5px; line-height: 1.55;
          -webkit-font-smoothing: antialiased; }
-  h1, h2, h3, h4 { color: var(--ink); line-height: 1.25; letter-spacing: -.3px; }
+  h1, h2, h3, h4 { color: var(--ink); line-height: 1.18; letter-spacing: -.4px; }
   .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
-  a.btn { display: inline-block; text-decoration: none; padding: 13px 24px; border-radius: 12px;
-          font-weight: 700; font-size: 15px; transition: filter 120ms, transform 120ms; }
+  a.btn { display: inline-block; text-decoration: none; padding: 15px 28px; border-radius: 13px;
+          font-weight: 800; font-size: 16px; transition: filter 120ms, transform 120ms; }
   a.btn:hover { filter: brightness(1.08); }
   a.btn.primary { background: var(--brand); color: #fff; }
   a.btn.dark { background: var(--navy); color: #fff; }
   a.btn.ghost { border: 1.5px solid var(--line); color: var(--ink); background: #fff; }
   a.btn.ghost:hover { border-color: var(--brand); color: var(--brand); }
   .eyebrow { display: inline-block; background: var(--brand-soft); color: var(--brand-dark);
-             font-size: 13px; font-weight: 700; padding: 5px 14px; border-radius: 999px; letter-spacing: .2px; }
-  section { padding: 76px 0; }
+             font-size: 14px; font-weight: 800; padding: 6px 16px; border-radius: 999px; letter-spacing: .2px; }
+  section { padding: 72px 0; }
   section.alt { background: var(--bg-alt); }
-  .sec-head { max-width: 760px; margin-bottom: 44px; }
-  .sec-head h2 { font-size: clamp(1.6rem, 3.6vw, 2.3rem); margin: 14px 0 10px; }
-  .sec-head p { color: var(--muted); font-size: 16.5px; }
+  .sec-head { max-width: 820px; margin-bottom: 40px; }
+  .sec-head h2 { font-size: clamp(1.9rem, 4.4vw, 2.75rem); font-weight: 800; margin: 16px 0 12px; }
+  .sec-head p { color: var(--muted); font-size: 18.5px; }
 
   /* header */
   header { position: sticky; top: 0; z-index: 50; background: rgba(255,255,255,.92);
@@ -54,30 +54,30 @@
   header .bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; }
   header .logo img { height: 30px; width: auto; display: block; }
   nav.main { display: flex; gap: 26px; }
-  nav.main a { color: var(--body); text-decoration: none; font-size: 14.5px; font-weight: 600; }
+  nav.main a { color: var(--body); text-decoration: none; font-size: 15px; font-weight: 700; }
   nav.main a:hover { color: var(--brand); }
-  header .actions { display: flex; gap: 10px; align-items: center; }
-  header .actions .login { color: var(--body); text-decoration: none; font-size: 14.5px; font-weight: 600; }
-  header .actions a.btn { padding: 9px 18px; font-size: 14px; border-radius: 10px; }
+  header .actions { display: flex; gap: 12px; align-items: center; }
+  header .actions .login { color: var(--body); text-decoration: none; font-size: 15px; font-weight: 700; }
+  header .actions a.btn { padding: 10px 20px; font-size: 14.5px; border-radius: 10px; }
 
   /* hero */
   .hero { padding: 64px 0 56px; }
   .hero .grid { display: grid; grid-template-columns: 1.05fr .95fr; gap: 48px; align-items: center; }
   .hero .grid > *, .install .grid > * { min-width: 0; }
-  .hero h1 { font-size: clamp(2rem, 4.6vw, 3.15rem); font-weight: 800; margin: 18px 0 16px; }
+  .hero h1 { font-size: clamp(2.5rem, 6vw, 4rem); font-weight: 800; margin: 20px 0 18px; }
   .hero h1 .hl { color: var(--brand); }
-  .hero p.sub { font-size: clamp(1rem, 2.2vw, 1.16rem); color: var(--body); max-width: 540px; }
-  .hero .btnrow { margin-top: 28px; display: flex; gap: 12px; flex-wrap: wrap; }
-  .hero .chips { margin-top: 22px; display: flex; flex-wrap: wrap; gap: 8px 18px; color: var(--muted); font-size: 13.5px; }
+  .hero p.sub { font-size: clamp(1.1rem, 2.4vw, 1.28rem); color: var(--body); max-width: 560px; font-weight: 500; }
+  .hero .btnrow { margin-top: 30px; display: flex; gap: 12px; flex-wrap: wrap; }
+  .hero .chips { margin-top: 24px; display: flex; flex-wrap: wrap; gap: 8px 20px; color: var(--muted); font-size: 14.5px; font-weight: 600; }
   .hero .chips span::before { content: "✓"; color: var(--ok); font-weight: 800; margin-right: 7px; }
 
   /* works-with strip */
   .stack { border-top: 1px solid var(--line); padding: 22px 0 30px; }
   .stack .row { display: flex; align-items: center; gap: 10px 12px; flex-wrap: wrap; }
-  .stack .label { color: var(--muted); font-size: 12.5px; font-weight: 700; text-transform: uppercase;
+  .stack .label { color: var(--muted); font-size: 13px; font-weight: 800; text-transform: uppercase;
                   letter-spacing: .8px; margin-right: 8px; }
   .stack .pill { border: 1px solid var(--line); background: #fff; color: var(--body); border-radius: 999px;
-                 font-size: 13px; font-weight: 600; padding: 6px 14px; }
+                 font-size: 14px; font-weight: 700; padding: 7px 15px; }
 
   /* hero visual: browser + floating telegram */
   .shot { position: relative; }
@@ -133,35 +133,35 @@
   .tgfloat .tg-note { font-size: 9.5px; color: #7E93A8; text-align: center; padding: 0 8px 10px; }
 
   /* stats strip */
-  .stats { background: var(--navy); color: #fff; padding: 34px 0; }
+  .stats { background: var(--navy); color: #fff; padding: 38px 0; }
   .stats .row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
   .stats .item { text-align: center; padding: 6px 8px; }
-  .stats b { display: block; font-size: clamp(1.35rem, 3vw, 1.9rem); color: #7DB6FB; }
-  .stats span { color: #93A5BC; font-size: 13px; }
+  .stats b { display: block; font-size: clamp(1.9rem, 3.6vw, 2.6rem); color: #7DB6FB; letter-spacing: -.5px; }
+  .stats span { color: #93A5BC; font-size: 14px; }
 
   /* features */
   .fgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-  .fcard { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 24px 22px;
+  .fcard { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 26px 24px;
            transition: box-shadow 140ms, transform 140ms; }
   .fcard:hover { box-shadow: 0 12px 34px rgba(15,23,42,.09); transform: translateY(-2px); }
-  .fcard .ic { width: 44px; height: 44px; border-radius: 11px; background: var(--brand-soft);
+  .fcard .ic { width: 46px; height: 46px; border-radius: 12px; background: var(--brand-soft);
                display: flex; align-items: center; justify-content: center; color: var(--brand-dark);
-               margin-bottom: 14px; }
-  .fcard .ic svg { width: 22px; height: 22px; }
-  .fcard h3 { font-size: 16.5px; margin-bottom: 6px; }
-  .fcard p { color: var(--muted); font-size: 14px; line-height: 1.65; }
-  .fcard .tag { display: inline-block; font-size: 11px; font-weight: 700; color: var(--brand-dark);
-                background: var(--brand-soft); border-radius: 999px; padding: 2px 10px; margin-left: 8px;
+               margin-bottom: 16px; }
+  .fcard .ic svg { width: 24px; height: 24px; }
+  .fcard h3 { font-size: 19.5px; font-weight: 800; margin-bottom: 7px; }
+  .fcard p { color: var(--muted); font-size: 15.5px; line-height: 1.55; }
+  .fcard .tag { display: inline-block; font-size: 11.5px; font-weight: 800; color: var(--brand-dark);
+                background: var(--brand-soft); border-radius: 999px; padding: 2px 11px; margin-left: 8px;
                 vertical-align: middle; }
 
   /* how it works */
-  .steps4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 44px; }
-  .step { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 22px; position: relative; }
-  .step .num { width: 34px; height: 34px; border-radius: 50%; background: var(--brand); color: #fff;
-               font-weight: 800; font-size: 15px; display: flex; align-items: center; justify-content: center;
-               margin-bottom: 12px; }
-  .step h3 { font-size: 15.5px; margin-bottom: 6px; }
-  .step p { color: var(--muted); font-size: 13.5px; line-height: 1.6; }
+  .steps4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 40px; }
+  .step { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 24px; position: relative; }
+  .step .num { width: 36px; height: 36px; border-radius: 50%; background: var(--brand); color: #fff;
+               font-weight: 800; font-size: 16px; display: flex; align-items: center; justify-content: center;
+               margin-bottom: 14px; }
+  .step h3 { font-size: 17.5px; font-weight: 800; margin-bottom: 7px; }
+  .step p { color: var(--muted); font-size: 15px; line-height: 1.55; }
   .flowdiagram { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 26px 20px; }
   .flowdiagram svg { width: 100%; height: auto; display: block; }
 
@@ -176,7 +176,7 @@
   .phone .ph-head b { color: #fff; font-size: 14px; display: block; }
   .phone .ph-head small { color: #7E93A8; font-size: 11px; }
   .phone .ph-body { padding: 14px; display: flex; flex-direction: column; gap: 9px; min-height: 240px; }
-  .phone .ph-note { padding: 10px 14px 14px; color: #7E93A8; font-size: 11.5px; text-align: center; }
+  .phone .ph-note { padding: 10px 14px 14px; color: #7E93A8; font-size: 12px; text-align: center; }
   .wshot { background: var(--bg-alt); border: 1px solid var(--line); border-radius: 18px; overflow: hidden;
            box-shadow: 0 18px 44px rgba(15,23,42,.08); }
   .wshot .cp-head { background: var(--brand); color: #fff; font-size: 13px; font-weight: 700; padding: 12px 16px; }
@@ -184,45 +184,45 @@
   .wshot .bub { font-size: 13px; }
   .wshot .bub.them { background: #fff; border: 1px solid var(--line); border-radius: 14px 14px 14px 4px; }
   .wshot .bub.me { background: var(--brand); color: #fff; border-radius: 14px 14px 4px 14px; }
-  .wshot .ph-note { padding: 10px 14px 14px; color: var(--muted); font-size: 11.5px; text-align: center; background: #fff; }
+  .wshot .ph-note { padding: 10px 14px 14px; color: var(--muted); font-size: 12px; text-align: center; background: #fff; }
 
   /* security band */
   .security { background: var(--navy); color: #fff; }
   .security h2 { color: #fff; }
   .security .sec-head p { color: #93A5BC; }
   .secgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
-  .secgrid .item { background: var(--navy2); border: 1px solid #1E2B3E; border-radius: 13px; padding: 18px; }
-  .secgrid .item .ic { color: #7DB6FB; margin-bottom: 10px; }
-  .secgrid .item .ic svg { width: 22px; height: 22px; }
-  .secgrid b { display: block; color: #fff; font-size: 14.5px; margin-bottom: 4px; }
-  .secgrid span { color: #93A5BC; font-size: 12.5px; line-height: 1.6; display: block; }
+  .secgrid .item { background: var(--navy2); border: 1px solid #1E2B3E; border-radius: 13px; padding: 20px; }
+  .secgrid .item .ic { color: #7DB6FB; margin-bottom: 12px; }
+  .secgrid .item .ic svg { width: 24px; height: 24px; }
+  .secgrid b { display: block; color: #fff; font-size: 15.5px; font-weight: 800; margin-bottom: 6px; }
+  .secgrid span { color: #93A5BC; font-size: 13.5px; line-height: 1.55; display: block; }
 
   /* comparison */
   .tblwrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
-  table.cmp { width: 100%; border-collapse: collapse; font-size: 14.5px; min-width: 640px; }
-  table.cmp th, table.cmp td { text-align: left; padding: 15px 18px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  table.cmp { width: 100%; border-collapse: collapse; font-size: 15.5px; min-width: 640px; }
+  table.cmp th, table.cmp td { text-align: left; padding: 16px 18px; border-bottom: 1px solid var(--line); vertical-align: top; }
   table.cmp tr:last-child td { border-bottom: 0; }
-  table.cmp thead th { background: var(--bg-alt); font-size: 13px; letter-spacing: .2px; color: var(--muted); }
+  table.cmp thead th { background: var(--bg-alt); font-size: 13.5px; letter-spacing: .2px; color: var(--muted); }
   table.cmp thead th.us { color: var(--brand-dark); font-weight: 800; }
-  table.cmp td:first-child { font-weight: 700; color: var(--ink); white-space: nowrap; }
+  table.cmp td:first-child { font-weight: 800; color: var(--ink); white-space: nowrap; }
   table.cmp td.no { color: var(--muted); }
   table.cmp td.no::before { content: "✕ "; color: var(--no); font-weight: 800; }
-  table.cmp td.us { color: var(--ink); }
+  table.cmp td.us { color: var(--ink); font-weight: 600; }
   table.cmp td.us::before { content: "✓ "; color: var(--ok); font-weight: 800; }
 
   /* pricing */
-  .plans { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; max-width: 860px; margin: 0 auto; }
-  .plan { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 28px; position: relative; }
+  .plans { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; max-width: 880px; margin: 0 auto; }
+  .plan { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 30px; position: relative; }
   .plan.hot { border: 2px solid var(--brand); box-shadow: 0 16px 44px rgba(27,124,247,.14); }
-  .plan .pname { font-size: 15px; font-weight: 800; color: var(--ink); }
-  .plan .pprice { font-size: clamp(1.6rem, 3vw, 2.1rem); font-weight: 800; color: var(--ink); margin: 8px 0 2px; }
-  .plan .pprice small { font-size: 13px; color: var(--muted); font-weight: 600; }
-  .plan .pnote { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
-  .plan ul { list-style: none; margin: 0 0 20px; }
-  .plan ul li { padding: 7px 0; font-size: 14.5px; color: var(--body); display: flex; gap: 10px; align-items: flex-start; }
+  .plan .pname { font-size: 16px; font-weight: 800; color: var(--ink); }
+  .plan .pprice { font-size: clamp(1.7rem, 3.2vw, 2.2rem); font-weight: 800; color: var(--ink); margin: 10px 0 4px; }
+  .plan .pprice small { font-size: 14px; color: var(--muted); font-weight: 700; }
+  .plan .pnote { color: var(--muted); font-size: 14px; margin-bottom: 18px; }
+  .plan ul { list-style: none; margin: 0 0 22px; }
+  .plan ul li { padding: 8px 0; font-size: 15.5px; color: var(--body); font-weight: 600; display: flex; gap: 10px; align-items: flex-start; }
   .plan ul li::before { content: "✓"; color: var(--ok); font-weight: 800; flex: 0 0 auto; }
   .plan .hotbadge { position: absolute; top: -13px; left: 26px; background: var(--brand); color: #fff;
-                    font-size: 11.5px; font-weight: 800; padding: 4px 12px; border-radius: 999px; }
+                    font-size: 12px; font-weight: 800; padding: 4px 13px; border-radius: 999px; }
   .plan a.btn { width: 100%; text-align: center; }
 
   /* install band */
@@ -231,45 +231,47 @@
   .install h2 { color: #fff; }
   .install p { color: #9FB0C6; }
   .install pre { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14);
-                 border-radius: 14px; padding: 18px 20px; color: #8FC4FF;
+                 border-radius: 14px; padding: 20px 22px; color: #8FC4FF;
                  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-                 font-size: 13px; line-height: 1.7; white-space: pre; overflow-x: auto; }
-  .install .cap { margin-top: 12px; font-size: 12.5px; color: #7E93A8; }
+                 font-size: 13.5px; line-height: 1.7; white-space: pre; overflow-x: auto; }
+  .install .cap { margin-top: 14px; font-size: 14px; color: #7E93A8; }
 
-  /* honesty */
-  .honest { max-width: 860px; }
-  .honest p { margin-bottom: 14px; color: var(--body); }
-  .honest b { color: var(--ink); }
+  /* honest math cards */
+  .mathgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .mathcard { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 28px 26px; }
+  .mathcard b { display: block; font-size: clamp(1.6rem, 3vw, 2.2rem); color: var(--ink); letter-spacing: -.5px; }
+  .mathcard .lbl { display: block; color: var(--brand-dark); font-weight: 800; font-size: 15px; margin: 8px 0 8px; }
+  .mathcard span { color: var(--muted); font-size: 15px; line-height: 1.55; display: block; }
 
   /* faq */
   .faq { max-width: 800px; }
   .faq details { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 0 20px; margin-bottom: 12px; }
-  .faq summary { cursor: pointer; font-weight: 700; color: var(--ink); padding: 16px 0; font-size: 15.5px; list-style: none; position: relative; padding-right: 32px; }
+  .faq summary { cursor: pointer; font-weight: 800; color: var(--ink); padding: 17px 0; font-size: 17px; list-style: none; position: relative; padding-right: 32px; }
   .faq summary::-webkit-details-marker { display: none; }
   .faq summary::after { content: "+"; position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
-                        color: var(--brand); font-size: 20px; font-weight: 800; }
+                        color: var(--brand); font-size: 22px; font-weight: 800; }
   .faq details[open] summary::after { content: "–"; }
-  .faq details p { color: var(--body); font-size: 14.5px; padding: 0 0 16px; }
+  .faq details p { color: var(--body); font-size: 15.5px; padding: 0 0 17px; }
 
   /* final cta */
   .final { background: linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%); text-align: center; color: #fff; }
-  .final h2 { color: #fff; font-size: clamp(1.6rem, 3.8vw, 2.4rem); margin-bottom: 10px; }
-  .final p { color: rgba(255,255,255,.88); margin-bottom: 26px; }
+  .final h2 { color: #fff; font-size: clamp(1.9rem, 4.4vw, 2.75rem); margin-bottom: 12px; }
+  .final p { color: rgba(255,255,255,.9); font-size: 18.5px; margin-bottom: 28px; }
   .final a.btn.light { background: #fff; color: var(--brand-dark); }
   .final a.btn.outline { border: 1.5px solid rgba(255,255,255,.65); color: #fff; }
   .final .row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
 
   /* footer */
-  footer { background: var(--navy); color: #93A5BC; padding: 44px 0 34px; font-size: 13.5px; }
+  footer { background: var(--navy); color: #93A5BC; padding: 44px 0 34px; font-size: 14px; }
   footer .cols { display: flex; justify-content: space-between; gap: 28px; flex-wrap: wrap; }
   footer img { height: 26px; width: auto; }
-  footer .tag { margin-top: 10px; max-width: 320px; line-height: 1.7; }
+  footer .tag { margin-top: 10px; max-width: 320px; line-height: 1.65; }
   footer .links { display: flex; gap: 34px; flex-wrap: wrap; }
   footer .links a { color: #C7D2E0; text-decoration: none; display: block; padding: 3px 0; }
   footer .links a:hover { color: #fff; }
-  footer .links b { color: #fff; display: block; margin-bottom: 8px; font-size: 13px; }
+  footer .links b { color: #fff; display: block; margin-bottom: 8px; font-size: 13.5px; }
   footer .base { margin-top: 30px; padding-top: 18px; border-top: 1px solid #1E2B3E; display: flex;
-                 justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12.5px; }
+                 justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; }
 
   @media (max-width: 1168px) {
     .tgfloat { left: 8px; }
@@ -288,7 +290,7 @@
   }
   @media (max-width: 560px) {
     section { padding: 54px 0; }
-    .fgrid, .steps4, .secgrid { grid-template-columns: 1fr; }
+    .fgrid, .steps4, .secgrid, .mathgrid { grid-template-columns: 1fr; }
     .stats .row { grid-template-columns: repeat(2, 1fr); }
     .plans { grid-template-columns: 1fr; }
     header .actions .login { display: none; }
@@ -318,7 +320,7 @@
   <div class="wrap bar">
     <a class="logo" href="/" style="display:flex;align-items:center;gap:10px;text-decoration:none">
       <img src="/brand/icon.png" alt="" height="30" style="height:30px;width:auto;display:block">
-      <span style="font-size:20px;font-weight:800;color:var(--ink);letter-spacing:-.3px">Standby</span>
+      <span style="font-size:21px;font-weight:800;color:var(--ink);letter-spacing:-.3px">Standby</span>
     </a>
     <nav class="main" aria-label="Main">
       <a href="#features">Features</a>
@@ -337,18 +339,17 @@
 <div class="wrap hero">
   <div class="grid">
     <div>
-      <span class="eyebrow">Powered by Telegram · Runs on Cloudflare's global edge</span>
+      <span class="eyebrow">Powered by Telegram · Cloudflare edge</span>
       <h1>Your website's chat, <span class="hl">answered from Telegram</span></h1>
-      <p class="sub">Visitors click your chat button — their message lands in your Telegram instantly. Reply under the notification and your answer reaches exactly the right visitor's screen. No new app, no second inbox to babysit.</p>
+      <p class="sub">Visitor clicks your chat button. The message lands in your Telegram. Reply under it — the answer reaches exactly that visitor.</p>
       <div class="btnrow">
-        <a class="btn primary" href="/register/">Create your business — free →</a>
-        <a class="btn ghost" href="/demo/">See the live demo</a>
+        <a class="btn primary" href="/register/">Get started — free →</a>
+        <a class="btn ghost" href="/demo/">Live demo</a>
       </div>
       <div class="chips">
         <span>Two lines of code</span>
         <span>Nothing for visitors to install</span>
-        <span>Messages never get lost</span>
-        <span>No credit card required</span>
+        <span>No credit card</span>
       </div>
     </div>
 
@@ -363,7 +364,7 @@
         <div class="chatpanel">
           <div class="cp-head"><span>Standby Chat</span><span>—</span></div>
           <div class="cp-body">
-            <span class="bub sys">Online now · usually replies within a minute</span>
+            <span class="bub sys">Online now · replies within a minute</span>
             <span class="bub them">Hi! How can we help?</span>
             <span class="bub me">How long does delivery take outside Dhaka?</span>
             <span class="bub them">Nationwide in 2–3 days 🚚</span>
@@ -405,10 +406,10 @@
 
 <div class="stats">
   <div class="wrap row">
-    <div class="item"><b>~2 KB</b><span>widget footprint — never slows your page</span></div>
-    <div class="item"><b>Real-time</b><span>WebSocket push, instant delivery</span></div>
-    <div class="item"><b>~5,300/day</b><span>conversations on the free tier (measured)</span></div>
-    <div class="item"><b>123</b><span>automated tests on every release</span></div>
+    <div class="item"><b>~2 KB</b><span>widget — never slows your page</span></div>
+    <div class="item"><b>Real-time</b><span>WebSocket push delivery</span></div>
+    <div class="item"><b>~5,300/day</b><span>conversations, free tier (measured)</span></div>
+    <div class="item"><b>123</b><span>automated tests every release</span></div>
   </div>
 </div>
 
@@ -416,69 +417,69 @@
   <div class="wrap">
     <div class="sec-head">
       <span class="eyebrow">Everything included</span>
-      <h2>A tiny widget on the surface, a full platform underneath</h2>
-      <p>Visitors see one chat button — delivery, routing, retries, security and reporting are all built in. Nothing to assemble, nothing to babysit.</p>
+      <h2>One chat button. A platform underneath.</h2>
+      <p>All of it ships on the free plan — nothing to assemble.</p>
     </div>
     <div class="fgrid">
       <div class="fcard">
         <div class="ic"><svg><use href="#i-code"/></svg></div>
         <h3>Install in two lines</h3>
-        <p>Copy the snippet from registration, paste it into your site, and the launcher is live. WordPress, Shopify, static HTML — anywhere a script tag runs.</p>
+        <p>Paste one snippet. Live instantly — WordPress, Shopify, anywhere a script tag runs.</p>
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-bolt"/></svg></div>
         <h3>Real-time chat</h3>
-        <p>Messages push over WebSockets the moment they're sent. On weak networks a smart polling fallback takes over seamlessly — the conversation never stalls.</p>
+        <p>WebSocket push. Smart polling fallback on weak networks.</p>
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-phone"/></svg></div>
         <h3>Mobile-first panel</h3>
-        <p>On small screens the panel goes fullscreen — comfortable typing, scrolling and reading throughout, with tuned button sizes, shadows and animations.</p>
+        <p>Fullscreen on phones. Comfortable typing, scrolling, reading.</p>
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-sliders"/></svg></div>
         <h3>On-brand customization</h3>
-        <p>Greeting message, accent color, panel position (left/right) — set it all from the dashboard. Offline hours show a polite notice instead of false hope.</p>
+        <p>Greeting, accent color, position, offline hours.</p>
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-plane"/></svg></div>
         <h3>Telegram is your inbox</h3>
-        <p>Every visitor message arrives as a clean card: which site, which page, and the visitor's name, email and phone when shared. Your phone already notifies you.</p>
+        <p>Every message as a card: site, page, contact details.</p>
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-anchor"/></svg></div>
         <h3>Routing that can't misfire</h3>
-        <p>Every reply is anchored to one specific card — the destination is decided server-side. Answering the wrong visitor is structurally impossible.</p>
+        <p>Every reply anchors to one card — decided server-side.</p>
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-inbox"/></svg></div>
         <h3>Messages never get lost</h3>
-        <p>An outbox pattern holds every message until delivery is confirmed — retrying every 5 minutes, parking for 24 hours, and back-logging when a new owner claims the site.</p>
+        <p>Outbox retries every 5 min, holds 24 h, back-logs on claim.</p>
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-dash"/></svg></div>
         <h3>Dashboard inside Telegram</h3>
-        <p>The 📊 button opens a Telegram Mini App: chat history, session controls, customer leads and reports. Auto-login from Telegram; a password gate in the browser.</p>
+        <p>The 📊 Mini App: history, leads, reports. Auto-login.</p>
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-shield"/></svg></div>
         <h3>Spam and abuse blocked</h3>
-        <p>A hidden honeypot field silently drops bots, per-IP rate limits throttle floods, and per-site daily quotas cap abuse — your Telegram stays clean.</p>
+        <p>Honeypot drops bots, per-IP limits, daily quotas.</p>
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-lock"/></svg></div>
         <h3>Secure by default</h3>
-        <p>Visitor sessions ride in HMAC-signed HttpOnly cookies, owner identity is verified through Telegram's cryptographic initData signature, and secrets are matched in constant time.</p>
+        <p>HMAC HttpOnly cookies, initData signature, constant-time secrets.</p>
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-users"/></svg></div>
         <h3>Team answering <span class="tag">Premium</span></h3>
-        <p>Owner + 9 teammates answer from their own Telegram accounts. Members reply only — no access to settings or any other business.</p>
+        <p>Owner + 9 teammates — each from their own Telegram.</p>
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-building"/></svg></div>
         <h3>Multiple businesses <span class="tag">Premium</span></h3>
-        <p>Run several businesses under one account — each with its own widget, config and inbox. Switch workspaces in one tap.</p>
+        <p>Own widget, config, inbox each. One-tap switch.</p>
       </div>
     </div>
   </div>
@@ -488,29 +489,29 @@
   <div class="wrap">
     <div class="sec-head">
       <span class="eyebrow">How it works</span>
-      <h2>From signup to your first reply — four steps</h2>
-      <p>No bot tokens to file, no servers to set up, no console to learn. It takes about as long as making a coffee.</p>
+      <h2>Live in four steps</h2>
+      <p>Under two minutes, start to finish.</p>
     </div>
     <div class="steps4">
       <div class="step">
         <div class="num">1</div>
         <h3>Register</h3>
-        <p>Business name, logo, one password — that's the whole signup. You instantly get your site key, your user ID (sb-…) and a copy-ready snippet.</p>
+        <p>Name, logo, password. You get your site key + snippet.</p>
       </div>
       <div class="step">
         <div class="num">2</div>
-        <h3>Link your Telegram</h3>
-        <p>Send your user ID to <b>@standbyimbot</b>. Your chat is now bound to the business — from here on, this bot is your inbox.</p>
+        <h3>Link Telegram</h3>
+        <p>Send your user ID (sb-…) to <b>@standbyimbot</b>. Done.</p>
       </div>
       <div class="step">
         <div class="num">3</div>
         <h3>Paste the code</h3>
-        <p>Drop the two-line snippet into your site. The launcher is live immediately — nothing to deploy, nothing to install.</p>
+        <p>Two lines before &lt;/body&gt;. Launcher live instantly.</p>
       </div>
       <div class="step">
         <div class="num">4</div>
         <h3>Answer from Telegram</h3>
-        <p>Visitor writes → card arrives in Telegram → you reply under it → the answer lands in their panel. History and reports live in the Mini App.</p>
+        <p>Card arrives → reply under it → visitor reads it live.</p>
       </div>
     </div>
 
@@ -561,8 +562,8 @@
   <div class="wrap">
     <div class="sec-head">
       <span class="eyebrow">One round-trip, both ends</span>
-      <h2>The visitor's site on the left, your Telegram on the right</h2>
-      <p>It's one conversation across both ends — the visitor asks, you answer under the card, and the answer lands in exactly the right place.</p>
+      <h2>One conversation, both ends</h2>
+      <p>Visitor's panel on the left — your Telegram on the right.</p>
     </div>
     <div class="roundtrip">
       <div class="wshot">
@@ -603,29 +604,29 @@
   <div class="wrap">
     <div class="sec-head">
       <span class="eyebrow" style="background:rgba(125,182,251,.14);color:#7DB6FB">Security</span>
-      <h2>Security is the default, not an option</h2>
-      <p>Every layer is verified — the business owner, the visitor session and message routing are each protected independently.</p>
+      <h2>Secure by default</h2>
+      <p>Every layer verified — owner, visitor session, routing.</p>
     </div>
     <div class="secgrid">
       <div class="item">
         <div class="ic"><svg><use href="#i-lock"/></svg></div>
-        <b>Owner identity is cryptographic</b>
-        <span>Mini App logins verify Telegram's initData signature; the user-ID binding can only be sent from the exact chat that owns it.</span>
+        <b>Crypto owner identity</b>
+        <span>Telegram initData signature verified; binding only from the owning chat.</span>
       </div>
       <div class="item">
         <div class="ic"><svg><use href="#i-shield"/></svg></div>
-        <b>Visitor sessions are signed</b>
-        <span>HMAC-signed HttpOnly cookies — no one can forge or take over a visitor's chat session.</span>
+        <b>Signed visitor sessions</b>
+        <span>HMAC HttpOnly cookies — can't be forged or taken over.</span>
       </div>
       <div class="item">
         <div class="ic"><svg><use href="#i-anchor"/></svg></div>
         <b>Per-owner isolation</b>
-        <span>Routing is locked to your own chat — one owner can never see or answer another owner's conversations.</span>
+        <span>No owner can see or answer another owner's chats.</span>
       </div>
       <div class="item">
         <div class="ic"><svg><use href="#i-code"/></svg></div>
         <b>Constant-time secrets</b>
-        <span>Webhook and session secrets are matched timing-attack-safe; mismatches are dropped silently.</span>
+        <span>Timing-attack-safe matching; mismatches dropped silently.</span>
       </div>
     </div>
   </div>
@@ -635,34 +636,34 @@
   <div class="wrap">
     <div class="sec-head">
       <span class="eyebrow">Why Standby</span>
-      <h2>What typical chat tools force on you</h2>
-      <p>An honest comparison — every alternative has its place. For small and mid-size sites, Standby removes the cost and friction you don't need.</p>
+      <h2>Compared to typical chat tools</h2>
+      <p>An honest comparison — for small and mid-size sites, the friction goes away.</p>
     </div>
     <div class="tblwrap">
       <table class="cmp">
         <thead>
-          <tr><th style="width:190px">Alternative</th><th>What it forces on you</th><th class="us">What Standby does</th></tr>
+          <tr><th style="width:210px">Alternative</th><th>What it forces on you</th><th class="us">What Standby does</th></tr>
         </thead>
         <tbody>
           <tr>
             <td>Inbox tools</td>
-            <td class="no">Another app to keep open, another inbox to watch, seat-based monthly bills</td>
+            <td class="no">Another app, another inbox, seat-based bills</td>
             <td class="us">Your Telegram — already installed, already notifying you</td>
           </tr>
           <tr>
             <td>Telegram-link widgets</td>
-            <td class="no">Visitors must have Telegram themselves; threads get lost</td>
-            <td class="us">Visitors need nothing — they write in the panel, replies land in the same panel</td>
+            <td class="no">Visitors need Telegram; threads get lost</td>
+            <td class="us">Visitors need nothing — write in the panel, replies land there</td>
           </tr>
           <tr>
             <td>Chat-to-Telegram bridges</td>
-            <td class="no">Owner replies can broadcast to the wrong visitor</td>
-            <td class="us">Every reply anchors to one card — misrouting is structurally impossible</td>
+            <td class="no">Replies can hit the wrong visitor</td>
+            <td class="us">Anchored to one card — misrouting structurally impossible</td>
           </tr>
           <tr>
             <td>Full helpdesks</td>
-            <td class="no">Seats, tickets, dashboards to learn — overkill for a small site</td>
-            <td class="us">One Worker, one database, zero seats — your data is your database, self-host if you wish</td>
+            <td class="no">Seats, tickets, learning curve</td>
+            <td class="us">One Worker, one database — self-host if you wish</td>
           </tr>
         </tbody>
       </table>
@@ -675,34 +676,34 @@
     <div class="sec-head" style="text-align:center;margin-left:auto;margin-right:auto">
       <span class="eyebrow">Pricing</span>
       <h2>Start free, grow into a team</h2>
-      <p>Every core feature is on the free plan — no hidden paywalls. Premium only adds teams and scale.</p>
+      <p>All core features free. Premium adds teams and scale.</p>
     </div>
     <div class="plans">
       <div class="plan">
         <div class="pname">Free</div>
         <div class="pprice">$0</div>
-        <div class="pnote">Free forever — up to the free-tier limits</div>
+        <div class="pnote">Forever, up to free-tier limits</div>
         <ul>
-          <li>Full widget: custom greeting, accent color, position, offline hours</li>
-          <li>Telegram inbox + anchored reply routing</li>
-          <li>Outbox retries — messages never get lost</li>
-          <li>Mini App dashboard: history, leads, reports</li>
-          <li>Spam protection + every security layer</li>
-          <li>Up to ~5,300 conversations/day (measured)</li>
+          <li>Full widget: greeting, color, position, offline hours</li>
+          <li>Telegram inbox + anchored replies</li>
+          <li>Outbox retries — nothing lost</li>
+          <li>Mini App: history, leads, reports</li>
+          <li>Spam + every security layer</li>
+          <li>~5,300 conversations/day (measured)</li>
         </ul>
         <a class="btn primary" href="/register/">Create your business</a>
       </div>
       <div class="plan hot">
         <span class="hotbadge">Premium</span>
         <div class="pname">Premium</div>
-        <div class="pprice" style="font-size:1.15rem;line-height:1.45;padding-top:10px;color:var(--brand-dark)">Pricing &amp; checkout<br>on the /premium/ page</div>
-        <div class="pnote">Prepaid codes or hosted checkout — whatever is convenient</div>
+        <div class="pprice" style="font-size:1.2rem;line-height:1.45;padding-top:12px;color:var(--brand-dark)">Pricing &amp; checkout<br>on the /premium/ page</div>
+        <div class="pnote">Prepaid codes or hosted checkout</div>
         <ul>
-          <li>Team answering: owner + 9 teammates, all from Telegram</li>
+          <li>Owner + 9 teammates, from Telegram</li>
           <li>Answer-only Mini App for members</li>
-          <li>Multiple businesses per account</li>
+          <li>Multiple businesses</li>
           <li>One-tap workspace switching</li>
-          <li>Everything in Free, of course</li>
+          <li>Everything in Free</li>
         </ul>
         <a class="btn dark" href="/premium/">See Premium →</a>
       </div>
@@ -714,11 +715,11 @@
   <div class="wrap grid">
     <div>
       <span class="eyebrow" style="background:rgba(125,182,251,.14);color:#7DB6FB">Install</span>
-      <h2 style="margin:14px 0 10px">Installing? Two lines. Done.</h2>
-      <p style="max-width:460px">After registration you'll get this exact snippet with your own site key. Paste it before <b style="color:#fff">&lt;/body&gt;</b> — the launcher goes live instantly.</p>
-      <div style="margin-top:24px;display:flex;gap:12px;flex-wrap:wrap">
+      <h2 style="margin:16px 0 12px">Two lines. Done.</h2>
+      <p style="max-width:460px;font-size:18px">Registration gives you this snippet with your own site key. Paste before <b style="color:#fff">&lt;/body&gt;</b>.</p>
+      <div style="margin-top:26px;display:flex;gap:12px;flex-wrap:wrap">
         <a class="btn primary" href="/register/">Get your site key — free</a>
-        <a class="btn outline" style="border:1.5px solid rgba(255,255,255,.65);color:#fff" href="/demo/">See it live first</a>
+        <a class="btn outline" style="border:1.5px solid rgba(255,255,255,.65);color:#fff" href="/demo/">See it live</a>
       </div>
     </div>
     <div>
@@ -727,19 +728,34 @@
                      baseUrl: "https://try.standby.im" };
 &lt;/script&gt;
 &lt;script src="https://try.standby.im/widget.js" defer&gt;&lt;/script&gt;</pre>
-      <p class="cap">No npm install, no build step, no account required from visitors. The widget is ~2 KB — your page speed score stays untouched.</p>
+      <p class="cap">No npm, no build step, ~2 KB — page speed untouched.</p>
     </div>
   </div>
 </section>
 
 <section>
-  <div class="wrap honest">
+  <div class="wrap">
     <div class="sec-head">
       <span class="eyebrow">The honest math</span>
-      <h2>Runs on the free tier — and stays there</h2>
+      <h2>Free tier now. Scale when you outgrow it.</h2>
     </div>
-    <p>Standby runs entirely on Cloudflare's free tier: <b>100,000 Worker requests/day</b>, <b>5M D1 rows read + 100k rows written/day</b>, 1,000 KV writes/day (we keep KV read-mostly), and Durable Objects hibernation keeps open WebSockets at near-zero cost.</p>
-    <p>Measured in our load test: <b>~5,300 full conversations/day or ~11,100 visitor messages/day</b> before the binding limit kicks in (D1 rows-written — indexes bill as rows too; 9 rows per message, 19 per round-trip, measured on the real write path). Outgrow it, and the fix is one $5/month Cloudflare bill line — not a re-architecture. Prefer your own account? The whole system self-hosts: open repo, guide included.</p>
+    <div class="mathgrid">
+      <div class="mathcard">
+        <b>Free tier</b>
+        <span class="lbl">Cloudflare's free plan</span>
+        <span>100k Worker requests/day · 5M D1 reads · 100k writes · KV kept read-mostly.</span>
+      </div>
+      <div class="mathcard">
+        <b>~5,300/day</b>
+        <span class="lbl">Binding limit, measured</span>
+        <span>Full conversations/day on the real write path — 9 rows/message, 19 per round-trip.</span>
+      </div>
+      <div class="mathcard">
+        <b>$5/mo</b>
+        <span class="lbl">The escape hatch</span>
+        <span>One Cloudflare bill line — not a re-architecture. Or self-host: open repo, guide included.</span>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -747,27 +763,27 @@
   <div class="wrap faq">
     <div class="sec-head">
       <span class="eyebrow">FAQ</span>
-      <h2>Questions everyone asks first</h2>
+      <h2>Common questions</h2>
     </div>
     <details>
       <summary>Do visitors need a Telegram account?</summary>
-      <p>Not at all. Visitors just type into your site's chat panel — name, email and phone are optional. Telegram is only on your side, for answering.</p>
+      <p>No. They type in your site's panel — name, email, phone optional. Telegram is only for answering, on your side.</p>
     </details>
     <details>
-      <summary>How does my Telegram get linked to the business?</summary>
-      <p>Registration gives you a user ID (sb-…). Send it to @standbyimbot and your chat is bound to the business. Only the person who actually receives that ID can bind it — hijacking is practically impossible.</p>
+      <summary>How does my Telegram get linked?</summary>
+      <p>Registration gives you a user ID (sb-…). Send it to @standbyimbot — bound. Only that chat can bind it, so hijacking is practically impossible.</p>
     </details>
     <details>
-      <summary>What happens to messages while I'm offline?</summary>
-      <p>Nothing gets lost. The outbox keeps every message until delivery is confirmed — retrying every 5 minutes and holding for 24 hours. Turn on offline hours and visitors see a polite notice instead of false hope.</p>
+      <summary>What happens while I'm offline?</summary>
+      <p>Nothing is lost — the outbox retries every 5 minutes and holds 24 hours. Offline hours show visitors a polite notice.</p>
     </details>
     <details>
-      <summary>Is it really free? Where's the catch?</summary>
-      <p>Everything core is free — no ads, no selling visitor data. The free tier handles ~5,300 full conversations/day (measured); beyond it, Cloudflare's paid plan is $5/month. Team answering and multi-business are Premium — pricing is on the /premium/ page.</p>
+      <summary>Is it really free?</summary>
+      <p>Core is free — no ads, no data selling. Teams and multi-business are Premium; pricing on the /premium/ page. Beyond the free tier, Cloudflare is $5/month.</p>
     </details>
     <details>
-      <summary>Can I host it on my own infrastructure?</summary>
-      <p>Yes. The whole app is one Cloudflare Worker (D1 + Durable Objects) with an open repo and a self-hosting guide. Deploy to your own account and both the data and the limits are yours.</p>
+      <summary>Can I self-host?</summary>
+      <p>Yes. One Cloudflare Worker (D1 + Durable Objects), open repo, self-hosting guide included.</p>
     </details>
   </div>
 </section>
@@ -775,10 +791,10 @@
 <section class="final">
   <div class="wrap">
     <h2>Make Telegram your site's inbox today</h2>
-    <p>Registration takes under two minutes. Your first visitor message will show you what support should have felt like all along.</p>
+    <p>Under two minutes. Free.</p>
     <div class="row">
-      <a class="btn light" href="/register/">Create your business — free →</a>
-      <a class="btn outline" href="/demo/">See the demo first</a>
+      <a class="btn light" href="/register/">Get started — free →</a>
+      <a class="btn outline" href="/demo/">See the demo</a>
     </div>
   </div>
 </section>
@@ -788,7 +804,7 @@
     <div class="cols">
       <div>
         <img src="/brand/wordmark-white.png" alt="Standby">
-        <p class="tag">Your website's visitor chat — answered from Telegram. Free tier, self-hostable, open repo.</p>
+        <p class="tag">Visitor chat — answered from Telegram. Free tier, self-hostable, open repo.</p>
       </div>
       <div class="links">
         <div>
