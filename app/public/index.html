@@ -325,6 +325,17 @@
   table.plan-cmp td.no::before { content: "— "; color: #CBD5E1; }
   table.plan-cmp tr.group td { background: var(--bg-alt); font-size: 11.5px; font-weight: 800; letter-spacing: 1px;
                                text-transform: uppercase; color: var(--muted); padding: 9px 16px; }
+  /* Pass 23: sticky first column while the comparison table scrolls on mobile */
+  @media (max-width: 720px) {
+    table.plan-cmp th:first-child, table.plan-cmp td:first-child {
+      position: sticky; left: 0; z-index: 1;
+      background: #fff; box-shadow: 1px 0 0 var(--line);
+      max-width: 46vw;
+    }
+    table.plan-cmp thead th:first-child { background: var(--bg-alt); }
+    table.plan-cmp tr.group td:first-child { background: var(--bg-alt); }
+    table.plan-cmp th:first-child, table.plan-cmp td:first-child { white-space: normal; }
+  }
   .plan-note { text-align: center; color: var(--muted); font-size: 13.5px; margin-top: 18px; max-width: 640px; margin-left: auto; margin-right: auto; }
 
   @media (prefers-reduced-motion: reduce) {
@@ -494,10 +505,34 @@
   <div class="wrap row">
     <div class="item"><b>~2 KB</b><span>widget — never slows your page</span></div>
     <div class="item"><b>Real-time</b><span>WebSocket push delivery</span></div>
-    <div class="item"><b>100/day</b><span>free-plan visitor messages</span></div>
-    <div class="item"><b id="test-count">196</b><span>automated tests every release</span></div>
+    <div class="item"><b>100/day</b><span>free visitor messages + photos</span></div>
+    <div class="item"><b id="test-count">213</b><span>automated tests every release</span></div>
   </div>
 </div>
+
+<section id="privacy">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow">Radically honest</span>
+      <h2>What passes through Standby</h2>
+      <p>No dark patterns in the data story either — what we keep, for how long, and what we don't claim.</p>
+    </div>
+    <div class="tblwrap">
+      <table class="cmp">
+        <thead>
+          <tr><th style="width:260px">Data</th><th>Where it lives — and for how long</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Chat messages &amp; leads</td><td class="us">Standby's database — 15 days on Free, 365 on Premium, then deleted automatically</td></tr>
+          <tr><td>Photos, voice, files, video</td><td class="us">Private R2 storage, owner-scoped — 7 days (Free photos) / 365 days, never a public URL</td></tr>
+          <tr><td>Your Telegram messages</td><td class="us">Yours — Telegram's own copy stays in your chat whatever the plan</td></tr>
+          <tr><td>Monthly reports</td><td class="us">Premium only — delivered to the verified owner chat, never to members</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="plan-note" style="margin-top:14px">What we don't claim: no end-to-end encryption (the chat is TLS-protected end to end, but Standby's server sees the messages it delivers — that's what makes the Telegram relay work), and no AI auto-replies pretending to be you. Every word your visitors read is yours.</p>
+  </div>
+</section>
 
 <section id="features" class="alt">
   <div class="wrap">
@@ -534,13 +569,28 @@
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-photo"/></svg></div>
-        <h3>Photos, voice &amp; files <span class="tag">Premium</span></h3>
-        <p>Visitors attach photos, PDFs and voice notes; you answer with photos, voice or files straight from your phone.</p>
+        <h3>Photos on every plan</h3>
+        <p>Visitors and owners exchange photos on Free (compressed) and Premium (full quality) — received straight in Telegram.</p>
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-video"/></svg></div>
-        <h3>Video messages <span class="tag">Premium</span></h3>
-        <p>A short clip in the chat either way — up to 8 MB, playable inline in the visitor's panel.</p>
+        <h3>Voice, files &amp; video <span class="tag">Premium</span></h3>
+        <p>PDF files, voice notes and 8 MB clips — both directions, playable in the visitor's panel.</p>
+      </div>
+      <div class="fcard">
+        <div class="ic"><svg><use href="#i-inbox"/></svg></div>
+        <h3>Your month, delivered <span class="tag">Premium</span></h3>
+        <p>Every month: conversations, leads, median reply time and the full chats as files — right in Telegram.</p>
+      </div>
+      <div class="fcard">
+        <div class="ic"><svg><use href="#i-bolt"/></svg></div>
+        <h3>Never miss a chat</h3>
+        <p>A visitor waiting ~10 minutes without an answer? Telegram gets one gentle “still waiting” reminder.</p>
+      </div>
+      <div class="fcard">
+        <div class="ic"><svg><use href="#i-users"/></svg></div>
+        <h3>Visitors rate the chat</h3>
+        <p>A 👍/👎 under every answered chat — the average lives in your dashboard.</p>
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-code"/></svg></div>
@@ -767,30 +817,31 @@
       <div class="plan">
         <div class="pname">Free</div>
         <div class="pprice">$0</div>
-        <div class="pnote">Forever — for one business and its customers</div>
+        <div class="pnote">Everything you need to start answering from Telegram</div>
         <ul>
           <li>100 visitor messages a day</li>
-          <li>Text chat, both directions</li>
-          <li>Telegram inbox + anchored replies</li>
-          <li>Mini App dashboard: history, leads, reports</li>
+          <li>Text + photos, both directions</li>
+          <li>Telegram inbox &amp; Mini App dashboard</li>
+          <li>15-day history — auto-deleted after, warned first</li>
           <li>Outbox retries — nothing ever lost</li>
           <li>AI-agent install + every security layer</li>
         </ul>
-        <a class="btn primary" href="/register/">Create your business</a>
+        <a class="btn primary" href="/register/">Start free</a>
       </div>
       <div class="plan hot">
         <span class="hotbadge">Most popular</span>
         <div class="pname">Premium</div>
         <div class="pprice" id="prem-price">See pricing</div>
-        <div class="pnote" id="prem-per">Unlimited messages + every media kind</div>
+        <div class="pnote" id="prem-per">For businesses that live on chat</div>
         <ul>
-          <li>Unlimited messages — fair use</li>
-          <li>Photos, files (PDF), voice notes &amp; video, both ways</li>
-          <li>Team answering — owner + 9, each in their own Telegram</li>
+          <li>Unlimited messages — fair use*</li>
+          <li>Photos, voice notes, files &amp; video</li>
+          <li>365-day history — chats, leads &amp; media</li>
+          <li>Monthly chat &amp; lead report in Telegram</li>
+          <li>Team answering — owner + 9, own Telegrams</li>
           <li>Multiple businesses + workspace switching</li>
-          <li>Everything in Free</li>
         </ul>
-        <a class="btn dark" href="/premium/">See Premium →</a>
+        <a class="btn dark" href="/premium/">Get Premium →</a>
       </div>
     </div>
 
@@ -805,23 +856,28 @@
           <tr><td class="feat">Text chat, both directions</td><td class="yes">Included</td><td class="yes">Included</td></tr>
           <tr><td class="feat">Telegram inbox + anchored replies</td><td class="yes">Included</td><td class="yes">Included</td></tr>
           <tr class="group"><td colspan="3">Media — both directions</td></tr>
-          <tr><td class="feat">Photos</td><td class="no">Premium</td><td class="yes">Included</td></tr>
-          <tr><td class="feat">Files (PDF)</td><td class="no">Premium</td><td class="yes">Included</td></tr>
+          <tr><td class="feat">Photos</td><td class="yes">Included (compressed)</td><td class="yes">Included (full quality)</td></tr>
           <tr><td class="feat">Voice notes</td><td class="no">Premium</td><td class="yes">Included</td></tr>
+          <tr><td class="feat">Files (PDF)</td><td class="no">Premium</td><td class="yes">Included</td></tr>
           <tr><td class="feat">Video (up to 8 MB)</td><td class="no">Premium</td><td class="yes">Included</td></tr>
+          <tr class="group"><td colspan="3">History &amp; data</td></tr>
+          <tr><td class="feat">Chat &amp; lead history</td><td>15 days</td><td class="yes">365 days</td></tr>
+          <tr><td class="feat">Photo history</td><td>7 days</td><td class="yes">365 days</td></tr>
+          <tr><td class="feat">Monthly report in Telegram</td><td class="no">—</td><td class="yes">CSV + HTML</td></tr>
           <tr class="group"><td colspan="3">Team</td></tr>
           <tr><td class="feat">Team answering</td><td class="no">—</td><td class="yes">Owner + 9 members</td></tr>
           <tr><td class="feat">Multiple businesses</td><td class="no">One</td><td class="yes">Unlimited</td></tr>
-          <tr><td class="feat">Workspace switching</td><td class="no">—</td><td class="yes">One tap</td></tr>
-          <tr class="group"><td colspan="3">Tools</td></tr>
-          <tr><td class="feat">Telegram inbox</td><td class="yes">Included</td><td class="yes">Included</td></tr>
+          <tr><td class="feat">Hide “Supported by Standby”</td><td class="no">—</td><td class="yes">One toggle</td></tr>
+          <tr class="group"><td colspan="3">Tools — free on every plan</td></tr>
           <tr><td class="feat">Mini App dashboard</td><td class="yes">Included</td><td class="yes">Included</td></tr>
           <tr><td class="feat">AI-agent install</td><td class="yes">Included</td><td class="yes">Included</td></tr>
-          <tr><td class="feat">Data export</td><td class="yes">CSV</td><td class="yes">CSV</td></tr>
+          <tr><td class="feat">“Still waiting” owner reminder</td><td class="yes">Included</td><td class="yes">Included</td></tr>
+          <tr><td class="feat">Visitor chat rating</td><td class="yes">Included</td><td class="yes">Included</td></tr>
+          <tr><td class="feat">Data export</td><td class="yes">CSV</td><td class="yes">CSV + monthly report</td></tr>
         </tbody>
       </table>
     </div>
-    <p class="plan-note">*Unlimited under fair use — built for real customer conversations, not bulk messaging. If a business consistently exceeds normal use, we'll reach out first.</p>
+    <p class="plan-note">*Unlimited under fair use — built for real customer conversations, not bulk messaging. If a business consistently exceeds normal use, we'll reach out first. Your Telegram chat always keeps its own copy of every message, whatever the plan.</p>
   </div>
 </section>
 
@@ -839,10 +895,10 @@
     <div>
       <pre>&lt;script&gt;
   window.STANDBY = { siteKey: "YOUR_SITE_KEY",
-                     baseUrl: "https://try.standby.im" };
+                     baseUrl: "https://standby.im" };
 &lt;/script&gt;
-&lt;script src="https://try.standby.im/widget.js" defer&gt;&lt;/script&gt;</pre>
-      <p class="cap">No npm, no build step, ~2 KB — page speed untouched.</p>
+&lt;script src="https://standby.im/widget.js" defer&gt;&lt;/script&gt;</pre>
+      <p class="cap">No npm, no build step, ~2 KB — page speed untouched. Already installed with try.standby.im? Keep it — both hosts serve the same widget.</p>
     </div>
   </div>
 </section>
@@ -865,9 +921,9 @@
         <span>Full conversations/day on the real write path — 9 rows/message, 19 per round-trip.</span>
       </div>
       <div class="mathcard">
-        <b>$5/mo</b>
-        <span class="lbl">The escape hatch</span>
-        <span>One Cloudflare bill line — not a re-architecture. Or self-host: open repo, guide included.</span>
+        <b>15 days</b>
+        <span class="lbl">Free history, then auto-delete</span>
+        <span>Chats and leads 15 days, photos 7 — with a warning before anything goes. Premium keeps everything 365 days.</span>
       </div>
     </div>
   </div>
@@ -892,12 +948,20 @@
       <p>Yes — unlimited under fair use, built for real customer conversations, not bulk messaging. If a business consistently exceeds normal use, we reach out first; nobody wakes up to a surprise cap.</p>
     </details>
     <details>
-      <summary>Can my visitors send photos, voice notes or video?</summary>
-      <p>Yes on Premium — photos, PDF files, voice notes and video (up to 8 MB) flow both directions, straight through Telegram. On the Free plan the chat is text-only.</p>
+      <summary>Can my visitors send photos?</summary>
+      <p>Yes — on every plan. On Free, photos are compressed to fit (and kept for 7 days); on Premium they're full quality and kept for a year. Voice notes, PDF files and video flow on Premium, both directions, straight through Telegram.</p>
     </details>
     <details>
-      <summary>What happens if I downgrade?</summary>
-      <p>Your history stays — every conversation, photo and file already stored remains viewable and exportable. Only new media sends pause; text chat keeps working within the Free plan's daily messages.</p>
+      <summary>How long are my chats kept?</summary>
+      <p>Free: 15 days for chats and leads, 7 days for photos — then they're deleted automatically, and you get a fair warning beforehand. Premium: everything is kept 365 days. Whatever the plan, your own Telegram chat always keeps its copy of every message — retention only affects what Standby stores (widget history, dashboard, leads, media).</p>
+    </details>
+    <details>
+      <summary>What's in the monthly report?</summary>
+      <p>A summary in Telegram — conversations, messages, new leads, your median first-reply time, busiest day and media received — plus three files: <b>leads-YYYY-MM.csv</b> and <b>messages-YYYY-MM.csv</b> (open in Excel or Google Sheets, Bangla text included) and <b>chats-YYYY-MM.html</b> (opens in any browser; print or Save as PDF from there). Premium only, sent to your chat, never to members.</p>
+    </details>
+    <details>
+      <summary>What happens if I upgrade or downgrade?</summary>
+      <p>Upgrade: 365-day retention applies immediately to everything already stored. Downgrade: a 14-day grace keeps your Premium history window, then Free retention (15 days / photos 7) takes over — you're notified at the switch and two days before the grace ends. Nothing is deleted silently, ever.</p>
     </details>
     <details>
       <summary>How does my Telegram get linked?</summary>
@@ -909,7 +973,7 @@
     </details>
     <details>
       <summary>Is it really free?</summary>
-      <p>The Free plan is — no ads, no data selling: 100 visitor messages a day, full text chat, the dashboard and every security layer. Premium adds unlimited messages, all media kinds and teams; pricing on the /premium/ page.</p>
+      <p>The Free plan is — no ads, no data selling: 100 visitor messages a day, text + photos, the dashboard and every security layer. Premium adds unlimited messages, voice/files/video, a 365-day history and the monthly report; pricing on the /premium/ page.</p>
     </details>
     <details>
       <summary>Can I self-host?</summary>
@@ -947,12 +1011,19 @@
           <b>Use</b>
           <a href="/mini/">Mini App dashboard</a>
           <a href="/admin/">Web dashboard</a>
+          <a href="/install/">Install with AI</a>
           <a href="/reset/">Password reset</a>
+        </div>
+        <div>
+          <b>Company</b>
+          <a href="/privacy/">Privacy &amp; data</a>
+          <a href="/llms.txt">llms.txt (for agents)</a>
+          <a href="https://github.com/abumdselim/sby">Open repo</a>
         </div>
       </div>
     </div>
     <div class="base">
-      <span>© 2026 Standby · Runs on Cloudflare's free tier · Every release passes <span id="test-count-foot">196</span> automated tests</span>
+      <span>© 2026 Standby · Runs on Cloudflare's free tier · Every release passes <span id="test-count-foot">213</span> automated tests</span>
       <span>@standbyimbot</span>
     </div>
   </div>
@@ -971,7 +1042,7 @@
     var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     // ---- scroll reveal (subtle, corporate) ----
-    var revealables = document.querySelectorAll('.sec-head, .fgrid, .steps4, .flowdiagram, .roundtrip, .secgrid, .tblwrap, .plans, .mathgrid, .faq');
+    var revealables = document.querySelectorAll('.sec-head, .fgrid, .steps4, .flowdiagram, .roundtrip, .secgrid, .tblwrap, .plans, .mathgrid, .faq, #privacy');
     if (!reduce && 'IntersectionObserver' in window) {
       var io = new IntersectionObserver(function (entries) {
         entries.forEach(function (en) {

@@ -76,6 +76,11 @@ beforeEach(async () => {
     env.DB.prepare(`DELETE FROM team_members`),
     env.DB.prepare(`DELETE FROM team_invites`),
     env.DB.prepare(`DELETE FROM message_anchors`),
+    env.DB.prepare(`DELETE FROM media_assets`),
+    env.DB.prepare(`DELETE FROM site_storage`),
+    env.DB.prepare(`DELETE FROM report_jobs`),
+    env.DB.prepare(`DELETE FROM chat_ratings`),
+    env.DB.prepare(`DELETE FROM quota_notices`),
   ]);
 });
 
@@ -185,10 +190,15 @@ describe('VA — voice & file exchange: upload & serve', () => {
     expect(up.kind).toBe('voice');
     expect(up.dur).toBe(12);
 
-    // KV metadata: sniffed type, kind, duration.
-    const meta = await env.CACHE.getWithMetadata(`media:${up.media_id}`, 'arrayBuffer');
-    expect(meta.value).not.toBeNull();
-    expect(meta.metadata).toMatchObject({ t: 'audio/ogg', k: 'voice', d: 12 });
+    // Pass 23: bytes live in R2; the ledger row carries kind/duration/name.
+    const ledger = await env.DB.prepare(
+      `SELECT kind, mime, dur, bytes, storage, r2_key FROM media_assets WHERE id = ?`,
+    ).bind(up.media_id).first<{ kind: string; mime: string; dur: number | null; bytes: number; storage: string; r2_key: string | null }>();
+    expect(ledger).toMatchObject({ kind: 'voice', mime: 'audio/ogg', dur: 12, storage: 'r2' });
+    expect((await env.CACHE.getWithMetadata(`media:${up.media_id}`, 'arrayBuffer')).value).toBeNull(); // zero KV writes
+    const obj = await env.MEDIA_BUCKET.get(ledger!.r2_key!);
+    expect(obj).not.toBeNull();
+    expect(obj!.customMetadata).toMatchObject({ kind: 'voice', mime: 'audio/ogg' });
 
     // Serve: same bytes, audio content-type, immutable cache, no forced download.
     const get = await SELF.fetch(`https://example.com/api/media/${up.media_id}`);
@@ -235,8 +245,12 @@ describe('VA — voice & file exchange: upload & serve', () => {
     expect(up.kind).toBe('file');
     expect(up.name).toBe('quotation   v2.pdf<script>'); // control chars gone, rest intact
 
-    const meta = await env.CACHE.getWithMetadata(`media:${up.media_id}`, 'arrayBuffer');
-    expect(meta.metadata).toMatchObject({ t: 'application/pdf', k: 'file', n: 'quotation   v2.pdf<script>' });
+    const ledger = await env.DB.prepare(
+      `SELECT kind, mime, name, storage, r2_key FROM media_assets WHERE id = ?`,
+    ).bind(up.media_id).first<{ kind: string; mime: string; name: string | null; storage: string; r2_key: string | null }>();
+    expect(ledger).toMatchObject({ kind: 'file', mime: 'application/pdf', name: 'quotation   v2.pdf<script>', storage: 'r2' });
+    const obj = await env.MEDIA_BUCKET.get(ledger!.r2_key!);
+    expect(obj?.customMetadata?.kind).toBe('file');
 
     const get = await SELF.fetch(`https://example.com/api/media/${up.media_id}`);
     expect(get.status).toBe(200);
@@ -251,8 +265,10 @@ describe('VA — voice & file exchange: upload & serve', () => {
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0, 0]);
     const up = await upload(biz.siteKey, cookie, png, 'w=320&h=240');
     expect(up.kind).toBe('photo');
-    const meta = await env.CACHE.getWithMetadata(`media:${up.media_id}`, 'arrayBuffer');
-    expect(meta.metadata).toMatchObject({ t: 'image/png', w: 320, h: 240, k: 'photo' });
+    const ledger = await env.DB.prepare(
+      `SELECT kind, mime, w, h FROM media_assets WHERE id = ?`,
+    ).bind(up.media_id).first<{ kind: string; mime: string; w: number | null; h: number | null }>();
+    expect(ledger).toMatchObject({ kind: 'photo', mime: 'image/png', w: 320, h: 240 });
   });
 });
 

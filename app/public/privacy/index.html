@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy &amp; data — Standby</title>
+<meta name="description" content="What Standby stores, for how long, and what it never does. Retention windows, monthly exports, and your Telegram's own copy.">
+<style>
+  :root { --navy:#0F172A; --ink:#0F172A; --body:#475569; --muted:#64748B; --line:#E2E8F0; --accent:#1B7CF7; --card:#fff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#F8FAFC; color:var(--ink); font:16px/1.65 -apple-system,"Segoe UI",Roboto,"Noto Sans Bengali",sans-serif; -webkit-font-smoothing:antialiased; }
+  .wrap { max-width:880px; margin:0 auto; padding:0 20px; }
+  header { background:var(--navy); color:#fff; padding:18px 0; }
+  header .wrap { display:flex; align-items:center; gap:18px; }
+  header img { height:26px; }
+  header a.home { color:#fff; text-decoration:none; font-weight:700; margin-left:auto; font-size:14.5px; opacity:.92; }
+  h1 { font-size:34px; line-height:1.2; margin:44px 0 10px; letter-spacing:-.02em; }
+  .lede { color:var(--body); font-size:17.5px; max-width:640px; margin:0 0 34px; }
+  h2 { font-size:21px; margin:40px 0 12px; letter-spacing:-.01em; }
+  p { color:var(--body); }
+  table { width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:12px; overflow:hidden; font-size:14.5px; }
+  th { text-align:left; background:#F1F5F9; padding:12px 14px; font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+  td { padding:12px 14px; border-top:1px solid var(--line); vertical-align:top; color:var(--body); }
+  td:first-child { font-weight:700; color:var(--ink); white-space:nowrap; }
+  ul { color:var(--body); padding-left:22px; }
+  li { margin:6px 0; }
+  .note { background:#EFF6FF; border:1px solid #BFDBFE; border-radius:12px; padding:14px 18px; font-size:14.5px; color:#1E3A8A; margin:18px 0; }
+  footer { margin-top:56px; border-top:1px solid var(--line); padding:26px 0 40px; font-size:14px; color:var(--muted); display:flex; gap:18px; flex-wrap:wrap; }
+  footer a { color:var(--accent); text-decoration:none; }
+  @media (max-width:640px) { h1 { font-size:28px; } table { display:block; overflow-x:auto; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <img src="/brand/wordmark-white.png" alt="Standby">
+    <a class="home" href="/">standby.im →</a>
+  </div>
+</header>
+<div class="wrap">
+  <h1>Privacy &amp; data</h1>
+  <p class="lede">Plain words about what Standby stores, for how long, and what it never does. This page is part of the product: retention is enforced by code, tested in the open repo, and nothing here is negotiable per customer.</p>
+
+  <h2>What Standby stores</h2>
+  <table>
+    <tr><th style="width:220px">Data</th><th>Why</th></tr>
+    <tr><td>Chat messages</td><td>The conversation history you see in the dashboard, Mini App and monthly reports — and nothing else. It is not used for advertising, training, or profiling.</td></tr>
+    <tr><td>Visitor contact details</td><td>Only what a visitor volunteers: name, email, phone. Optional by design — a visitor can chat without giving any of it.</td></tr>
+    <tr><td>Visitor context</td><td>The page URL of the conversation, the country code Cloudflare puts on the request, and a coarse platform word (e.g. "Android"). No fingerprints, no tracking cookies on your site.</td></tr>
+    <tr><td>Media (photos, voice, files, video)</td><td>Stored in a private Cloudflare R2 bucket. Never a public URL: bytes are served only through the Worker's capability URL (an unguessable id), with the right content-type and no-sniff headers.</td></tr>
+    <tr><td>Operational records</td><td>Delivery retries, dedupe ids, aggregated daily counters. No personal data beyond what's listed above.</td></tr>
+  </table>
+
+  <h2>How long it is kept</h2>
+  <table>
+    <tr><th style="width:220px">Plan</th><th>Retention</th></tr>
+    <tr><td>Free</td><td>Chats &amp; leads: <b>15 days</b> · Photos: <b>7 days</b> — then deleted automatically. The owner is warned in Telegram before anything is removed.</td></tr>
+    <tr><td>Premium</td><td>Everything: <b>365 days</b>, then deleted automatically.</td></tr>
+    <tr><td>Downgrade</td><td>A 14-day grace keeps the Premium window, then Free retention applies — you're notified at the switch and 2 days before the grace ends.</td></tr>
+  </table>
+  <div class="note"><b>Your Telegram chat always keeps its own copy of every message.</b> Retention deletes only what Standby stores — widget history, the Mini App/dashboard, leads and media. The messages and media Telegram already delivered to your chat are yours and stay there.</div>
+
+  <h2>Monthly exports (Premium)</h2>
+  <p>With the monthly report enabled, the owner's chat receives three files per month: a leads CSV, a messages CSV, and a self-contained HTML transcript. They contain personal data (visitor names, contact details, message text) and are delivered only to the verified owner chat — never to team members. The reports can be turned off any time in the dashboard; "Send last month's report now" re-generates them on demand (once per 24 hours).</p>
+
+  <h2>What Standby never does</h2>
+  <ul>
+    <li>No cookies on <b>your</b> site. The widget talks to standby.im directly; visitors are anonymous unless they volunteer details.</li>
+    <li>No ads, no selling data, no third-party analytics in the widget.</li>
+    <li>No public URLs for media — ever. No r2.dev links, no open buckets.</li>
+    <li>No AI pretending to be you. Every word a visitor reads comes from you or your team.</li>
+  </ul>
+
+  <h2>Sessions &amp; security</h2>
+  <p>Visitors get one HMAC-signed, HttpOnly cookie scoped to your site (their chat session). Owners sign in with Telegram-signed data or a password; sessions are signed cookies too. Owner identity is bound to one Telegram chat; cross-owner access is structurally impossible and covered by tests.</p>
+
+  <h2>Self-hosting</h2>
+  <p>Standby is open and self-hostable — run your own Worker with your own D1/KV/R2 and the data story becomes entirely yours. The repo includes a self-hosting guide.</p>
+
+  <footer>
+    <span>© 2026 Standby</span>
+    <a href="/">Home</a>
+    <a href="/premium/">Premium</a>
+    <a href="https://github.com/abumdselim/sby">Open repo</a>
+  </footer>
+</div>
+</body>
+</html>

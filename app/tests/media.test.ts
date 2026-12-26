@@ -57,6 +57,11 @@ beforeEach(async () => {
     env.DB.prepare(`DELETE FROM team_members`),
     env.DB.prepare(`DELETE FROM team_invites`),
     env.DB.prepare(`DELETE FROM message_anchors`),
+    env.DB.prepare(`DELETE FROM media_assets`),
+    env.DB.prepare(`DELETE FROM site_storage`),
+    env.DB.prepare(`DELETE FROM report_jobs`),
+    env.DB.prepare(`DELETE FROM chat_ratings`),
+    env.DB.prepare(`DELETE FROM quota_notices`),
   ]);
 });
 
@@ -165,10 +170,17 @@ describe('MD — photo exchange: upload & serve', () => {
     expect(body.w).toBe(640);
     expect(body.h).toBe(480);
 
-    // KV metadata carries the sniffed type + dimensions for the sender path.
-    const meta = await env.CACHE.getWithMetadata(`media:${body.media_id}`, 'arrayBuffer');
-    expect(meta.value).not.toBeNull();
-    expect(meta.metadata).toMatchObject({ t: 'image/png', w: 640, h: 480 });
+    // Pass 23: bytes live in R2 (media_assets is the ledger); the KV copy is
+    // gone for new media. The D1 row carries the sniffed type + dimensions.
+    const ledger = await env.DB.prepare(
+      `SELECT site_id, kind, mime, bytes, w, h, storage, r2_key FROM media_assets WHERE id = ?`,
+    ).bind(body.media_id).first<{ site_id: string; kind: string; mime: string; bytes: number; w: number; h: number; storage: string; r2_key: string | null }>();
+    expect(ledger).toMatchObject({ site_id: biz.siteId, kind: 'photo', mime: 'image/png', w: 640, h: 480, storage: 'r2' });
+    expect(ledger!.r2_key).toContain(`site/${biz.siteId}/`);
+    expect((await env.CACHE.getWithMetadata(`media:${body.media_id}`, 'arrayBuffer')).value).toBeNull(); // zero KV writes
+    const obj = await env.MEDIA_BUCKET.get(ledger!.r2_key!);
+    expect(obj).not.toBeNull();
+    expect(obj!.customMetadata).toMatchObject({ kind: 'photo', mime: 'image/png', site_id: biz.siteId });
 
     // Serve: same bytes, sniffed content-type, immutable cache.
     const get = await SELF.fetch(`https://example.com/api/media/${body.media_id}`);

@@ -34,7 +34,9 @@ export async function grantPremium(env: Env, account: PremiumAccountRef, ledgerN
     code = newPremiumCode();
   }
   await env.DB.batch([
-    env.DB.prepare(`UPDATE accounts SET plan = 'premium' WHERE id = ?`).bind(account.id),
+    env.DB.prepare(
+      `UPDATE accounts SET plan = 'premium', previous_plan = plan, plan_changed_at = ? WHERE id = ? AND plan != 'premium'`,
+    ).bind(nowIso(), account.id),
     env.DB.prepare(
       `INSERT INTO premium_codes (code, note, created_at, redeemed_at, redeemed_by)
        VALUES (?, ?, ?, ?, ?)`,
@@ -46,8 +48,40 @@ export async function grantPremium(env: Env, account: PremiumAccountRef, ledgerN
       chat_id: account.telegram_chat_id,
       text:
         `🎉 Premium activated\n\n${account.business_name} is now premium — ` +
-        `team answering (owner + up to 9 members) and more businesses per Telegram account. ` +
+        `unlimited messages, full-quality photos, voice notes, files and video, ` +
+        `365 days of history, team answering (owner + up to 9 members) and your monthly report in Telegram. ` +
         `Open the dashboard for the Team tab.`,
     });
   }
+}
+
+/** Flip the account to free (Pass 23 B4): stamps plan_changed_at +
+ *  previous_plan so the pruner runs the 14-day Premium grace, and notifies
+ *  the owner ONCE at the flip (windows kept 14 days, reports pause after).
+ *  The conditional UPDATE keeps the flip single-live-row like every other
+ *  plan write. Downgrades arrive from operator action (bKash refund, manual
+ *  SQL) — this helper is the ONE canonical path so notices can never be
+ *  forgotten. */
+export async function downgradeToFree(env: Env, account: PremiumAccountRef, reason: string): Promise<boolean> {
+  const res = await env.DB.prepare(
+    `UPDATE accounts SET plan = 'free', previous_plan = 'premium', plan_changed_at = ? WHERE id = ? AND plan = 'premium'`,
+  )
+    .bind(nowIso(), account.id)
+    .run();
+  if ((res.meta?.changes ?? 0) === 0) return false; // already free
+
+  if (account.telegram_chat_id) {
+    const host = env.WORKER_HOST ?? 'https://standby.im';
+    const graceEnds = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
+    await callBotApi('sendMessage', env.AUTH_BOT_TOKEN, {
+      chat_id: account.telegram_chat_id,
+      text:
+        `Your business ${account.business_name} moved to the Free plan${reason ? ` (${reason})` : ''}.\n\n` +
+        `Your Premium history window stays until ${graceEnds} — nothing is deleted yet. ` +
+        `After that, Free retention applies: chats and leads 15 days, photos 7 days, and the monthly report pauses. ` +
+        `Keep 365 days of history and the reports → ${host}/premium/?user=${encodeURIComponent(account.user_id)}`,
+      disable_web_page_preview: true,
+    }).catch(() => undefined);
+  }
+  return true;
 }

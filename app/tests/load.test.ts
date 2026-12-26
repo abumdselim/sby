@@ -172,9 +172,15 @@ describe('P5 gate #6 — measured capacity (synthetic load test)', () => {
     expect(d['processed_updates']).toBe(0);
 
     // Budget: an index or write added to the hot path fails here until the
-    // capacity docs are re-measured.
-    expect(successPath).toBeLessThanOrEqual(9);
-    expect(outboxPath).toBeLessThanOrEqual(10);
+    // capacity docs are re-measured. Pass 23 re-measured: the retention
+    // pruner + the daily-quota COUNT both need (site_id, created_at), which
+    // did not exist — every chat_messages INSERT now pays ONE more
+    // index-maintenance row (chat_msg_site_time, migration 0017). The
+    // measured cost: 9 → 10/msg success, 10 → 11/msg outbox. Justified by
+    // the scan it removes (the quota COUNT ran per message over the site's
+    // whole history; the pruner DELETE would have table-scanned).
+    expect(successPath).toBeLessThanOrEqual(10);
+    expect(outboxPath).toBeLessThanOrEqual(11);
     console.log(
       `[load] L1 steady-state visitor message: ${successPath} rows_written (send ok) / ${outboxPath} rows_written (outbox retry) — measured base ${d['chat_messages']! / 4}/msg + ${d['pending_notifications']! / 4}/msg, index audit ${c1 - 1}+${c2 - 1}+${c3s - 1}`,
     );
@@ -204,7 +210,7 @@ describe('P5 gate #6 — measured capacity (synthetic load test)', () => {
     expect(d['chat_messages']).toBe(1);
     expect(d['pending_notifications']).toBe(1);
 
-    expect(firstMsg).toBeLessThanOrEqual(16);
+    expect(firstMsg).toBeLessThanOrEqual(17); // Pass 23: +1 (chat_msg_site_time index) — re-measured
     console.log(`[load] L2 first message of a new session: ${firstMsg} rows_written (outbox path)`);
   });
 
@@ -245,7 +251,7 @@ describe('P5 gate #6 — measured capacity (synthetic load test)', () => {
     expect(ownerRow?.role).toBe('owner');
     expect(ownerRow?.delivery_status).toBe('read');
 
-    expect(replyCost).toBeLessThanOrEqual(10);
+    expect(replyCost).toBeLessThanOrEqual(11); // Pass 23: +1 (chat_msg_site_time index) — re-measured
     console.log(`[load] L3 owner reply (shared bot): ${replyCost} rows_written`);
   });
 
@@ -331,12 +337,14 @@ describe('P5 gate #6 — measured capacity (synthetic load test)', () => {
       insertCost(idxVis) + insertCost(idxSess) + insertCost(idxChat) + updateCost(idxSess, ['last_message_at']) + insertCost(idxPending);
     const roundTrip = visitorMsg + ownerReply;
 
-    // Regression budgets (P5 write-path diet): if you broke one, re-measure
-    // and update README + WORKLOG before merging.
-    expect(visitorMsg).toBeLessThanOrEqual(9);
-    expect(ownerReply).toBeLessThanOrEqual(10);
-    expect(roundTrip).toBeLessThanOrEqual(19);
-    expect(firstMsg).toBeLessThanOrEqual(16);
+    // Regression budgets (P5 write-path diet; Pass 23 re-measured — the
+    // chat_msg_site_time index adds exactly +1 to every chat_messages
+    // INSERT, in exchange for removing the per-message quota COUNT scan):
+    // if you broke one, re-measure and update README + WORKLOG before merging.
+    expect(visitorMsg).toBeLessThanOrEqual(10);
+    expect(ownerReply).toBeLessThanOrEqual(11);
+    expect(roundTrip).toBeLessThanOrEqual(21);
+    expect(firstMsg).toBeLessThanOrEqual(17);
 
     const D1_ROWS_PER_DAY = 100_000;
     console.log(`

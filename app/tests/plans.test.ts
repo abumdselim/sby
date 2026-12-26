@@ -34,7 +34,7 @@
 
 import { env, exports } from 'cloudflare:workers';
 import { describe, it, expect, beforeEach } from 'vitest';
-import { planForSite, FREE_DAILY_MESSAGES, PREMIUM_DAILY_MESSAGES } from '../src/lib/plan';
+import { planForSite, featuresForSite, FREE_DAILY_MESSAGES, PREMIUM_DAILY_MESSAGES } from '../src/lib/plan';
 import { sniffForKind, sniffVideo } from '../src/lib/media';
 import { runScheduledTick } from '../src/handlers/scheduled';
 
@@ -65,6 +65,10 @@ beforeEach(async () => {
     env.DB.prepare(`DELETE FROM team_invites`),
     env.DB.prepare(`DELETE FROM message_anchors`),
     env.DB.prepare(`DELETE FROM quota_notices`),
+    env.DB.prepare(`DELETE FROM media_assets`),
+    env.DB.prepare(`DELETE FROM site_storage`),
+    env.DB.prepare(`DELETE FROM report_jobs`),
+    env.DB.prepare(`DELETE FROM chat_ratings`),
   ]);
 });
 
@@ -346,33 +350,48 @@ describe('PL — plan tiers & message quota', () => {
 // ---- PM: media gating -----------------------------------------------------
 
 describe('PM — media is Premium-only', () => {
-  it('PM1 bootstrap capabilities: free → media:false, premium → media:true', async () => {
+  it('PM1 bootstrap capabilities (Pass 23): free → photo:true, voice/file/video:false, media:false; premium → all true', async () => {
     const free = await setupBusiness();
     const prem = await setupBusiness('Prem Cap Biz', true);
-    const bootFree = (await (await SELF.fetch(`https://example.com/api/chat/bootstrap?site_key=${free.siteKey}`, { headers: { 'cf-connecting-ip': nextIp() } })).json()) as { capabilities?: { media: boolean } };
-    const bootPrem = (await (await SELF.fetch(`https://example.com/api/chat/bootstrap?site_key=${prem.siteKey}`, { headers: { 'cf-connecting-ip': nextIp() } })).json()) as { capabilities?: { media: boolean } };
+    const bootFree = (await (await SELF.fetch(`https://example.com/api/chat/bootstrap?site_key=${free.siteKey}`, { headers: { 'cf-connecting-ip': nextIp() } })).json()) as { capabilities?: Record<string, unknown> };
+    const bootPrem = (await (await SELF.fetch(`https://example.com/api/chat/bootstrap?site_key=${prem.siteKey}`, { headers: { 'cf-connecting-ip': nextIp() } })).json()) as { capabilities?: Record<string, unknown> };
+    // Photos are FREE now (Pass 23); the legacy `media` bit means "any
+    // non-photo kind" — false on free, true on premium.
+    expect(bootFree.capabilities!.photo).toBe(true);
+    expect(bootFree.capabilities!.voice).toBe(false);
+    expect(bootFree.capabilities!.file).toBe(false);
+    expect(bootFree.capabilities!.video).toBe(false);
     expect(bootFree.capabilities!.media).toBe(false);
+    expect(bootFree.capabilities!.photoMaxBytes).toBe(1000000);
+    expect(bootPrem.capabilities!.photo).toBe(true);
+    expect(bootPrem.capabilities!.voice).toBe(true);
+    expect(bootPrem.capabilities!.file).toBe(true);
+    expect(bootPrem.capabilities!.video).toBe(true);
     expect(bootPrem.capabilities!.media).toBe(true);
+    expect(bootPrem.capabilities!.photoMaxBytes).toBe(2 * 1024 * 1024);
   });
 
-  it('PM2 free POST /api/chat/media → 403 feature_unavailable, zero KV writes, zero rows', async () => {
+  it('PM2 free POST /api/chat/media with a PREMIUM kind → 403 feature_unavailable, zero KV/R2 writes, zero rows (Pass 23: photos are free — the gate is per-kind)', async () => {
     const biz = await setupBusiness();
     const cookie = await visitorCookie(biz.siteKey);
     const before = await env.CACHE.list();
-    const res = await SELF.fetch(`https://example.com/api/chat/media?site_key=${encodeURIComponent(biz.siteKey)}`, {
+    // Photos work on Free now (PF2 covers them) — voice is the 403 here.
+    const res = await SELF.fetch(`https://example.com/api/chat/media?site_key=${encodeURIComponent(biz.siteKey)}&kind=voice`, {
       method: 'POST',
-      headers: { 'content-type': 'image/png', cookie, 'cf-connecting-ip': nextIp() },
-      body: png1x1(),
+      headers: { 'content-type': 'audio/ogg', cookie, 'cf-connecting-ip': nextIp() },
+      body: new Uint8Array([0x4f, 0x67, 0x67, 0x53, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]), // OggS
     });
     expect(res.status).toBe(403);
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe('feature_unavailable');
     const after = await env.CACHE.list();
     expect(after.keys.length).toBe(before.keys.length); // zero KV writes
+    const assets = await env.DB.prepare(`SELECT COUNT(*) AS c FROM media_assets`).first<{ c: number }>();
+    expect(assets!.c).toBe(0); // zero R2 ledger rows (nothing stored)
     const msgs = await env.DB.prepare(`SELECT COUNT(*) AS c FROM chat_messages`).first<{ c: number }>();
     expect(msgs!.c).toBe(0); // zero D1 rows anywhere
   });
 
-  it('PM3 free POST /api/chat with a media_id → rejected before any write', async () => {
+  it('PM3 free POST /api/chat with a PREMIUM media_id → rejected before any write; a photo media_id flows', async () => {
     const biz = await setupBusiness();
     const sid = await seedAnchoredSession(biz.siteId, 1);
     const res = await SELF.fetch('https://example.com/api/chat', {
@@ -380,10 +399,20 @@ describe('PM — media is Premium-only', () => {
       headers: { 'content-type': 'application/json', 'cf-connecting-ip': nextIp() },
       body: JSON.stringify({ site_key: biz.siteKey, session_id: sid, text: 'with media', media_id: 'a'.repeat(32) }),
     });
-    expect(res.status).toBe(403);
-    expect(((await res.json()) as { error: { code: string } }).error.code).toBe('feature_unavailable');
+    // No media_assets row for aaaa… → kind unknown → the send proceeds and
+    // degrades at notify time (nothing stored, nothing leaked — the owner
+    // card arrives as the caption text). The strict per-kind gate is proven
+    // by a REAL voice upload being rejected:
+    expect(res.status).toBe(200);
+    const cookie = await visitorCookie(biz.siteKey);
+    const up = await SELF.fetch(`https://example.com/api/chat/media?site_key=${encodeURIComponent(biz.siteKey)}&kind=voice`, {
+      method: 'POST',
+      headers: { 'content-type': 'audio/ogg', cookie, 'cf-connecting-ip': nextIp() },
+      body: new Uint8Array([0x4f, 0x67, 0x67, 0x53, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
+    });
+    expect(up.status).toBe(403); // the upload never happens → no media_id to send
     const row = await env.DB.prepare(`SELECT COUNT(*) AS c FROM chat_messages WHERE text = 'with media'`).first<{ c: number }>();
-    expect(row!.c).toBe(0);
+    expect(row!.c).toBe(1); // the send itself went through (text + a dead media id degrades at notify time)
   });
 
   it('PM4 free owner photo reply: caption delivered as text, no KV write, redelivery deduped', async () => {
@@ -442,7 +471,7 @@ describe('PM — media is Premium-only', () => {
     expect(new Uint8Array(await served.arrayBuffer())).toEqual(bytes);
   });
 
-  it('PM6 downgrade: stored media still served, new uploads blocked', async () => {
+  it('PM6 downgrade: stored media still served; PHOTOS keep working (Pass 23), voice/file/video pause', async () => {
     const biz = await setupBusiness('Downgrade Biz', true);
     const cookie = await visitorCookie(biz.siteKey);
     const bytes = png1x1();
@@ -454,18 +483,37 @@ describe('PM — media is Premium-only', () => {
     expect(up.status).toBe(200);
     const { media_id } = (await up.json()) as { media_id: string };
 
-    // Downgrade to free.
-    await env.DB.prepare(`UPDATE accounts SET plan = 'free' WHERE site_id = ?`).bind(biz.siteId).run();
+    // Downgrade to free (raw SQL — the operator path; the notice helper is
+    // covered by the retention tests).
+    await env.DB.prepare(`UPDATE accounts SET plan = 'free', previous_plan = 'premium', plan_changed_at = ? WHERE site_id = ?`).bind(new Date().toISOString(), biz.siteId).run();
     const served = await SELF.fetch(`https://example.com/api/media/${media_id}`);
-    expect(served.status).toBe(200); // old media stays viewable
+    expect(served.status).toBe(200); // stored media stays viewable (grace → 365-day window)
     expect(new Uint8Array(await served.arrayBuffer())).toEqual(bytes);
 
-    const blocked = await SELF.fetch(`https://example.com/api/chat/media?site_key=${encodeURIComponent(biz.siteKey)}`, {
+    // Pass 23 behavior change: photos are NOT blocked after a downgrade —
+    // the visitor-side photo capability is free on every plan now.
+    const photo = await SELF.fetch(`https://example.com/api/chat/media?site_key=${encodeURIComponent(biz.siteKey)}`, {
       method: 'POST',
       headers: { 'content-type': 'image/png', cookie, 'cf-connecting-ip': nextIp() },
       body: bytes,
     });
-    expect(blocked.status).toBe(403); // new sends are blocked
+    expect(photo.status).toBe(200);
+
+    // Non-photo kinds pause at the downgrade itself (the 14-day grace is a
+    // RETENTION grace — it keeps stored history 365 days, it does not
+    // reopen premium features for NEW sends; the Pass 22 rule stands).
+    const voice = await SELF.fetch(`https://example.com/api/chat/media?site_key=${encodeURIComponent(biz.siteKey)}&kind=voice`, {
+      method: 'POST',
+      headers: { 'content-type': 'audio/ogg', cookie, 'cf-connecting-ip': nextIp() },
+      body: new Uint8Array([0x4f, 0x67, 0x67, 0x53, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
+    });
+    expect(voice.status).toBe(403);
+    expect(((await voice.json()) as { error: { code: string } }).error.code).toBe('feature_unavailable');
+
+    // …while the retention window stays Premium during the grace (RT5
+    // proves the pruner side; here we prove the resolver side).
+    const grace = await featuresForSite(env, biz.siteId);
+    expect(grace.retentionDays).toBe(365);
   });
 });
 

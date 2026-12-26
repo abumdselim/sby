@@ -7,7 +7,7 @@ import type { Env } from './lib/types';
 import { errToResponse, jsonErr } from './lib/types';
 import { handleTelegramWebhook, handleSharedWebhook } from './handlers/telegramWebhook';
 import { handlePaymentsWebhook } from './handlers/paymentsWebhook';
-import { handleBootstrap, handleChatPost, handlePoll, handleMediaUpload, handleMediaGet } from './handlers/chatApi';
+import { handleBootstrap, handleChatPost, handlePoll, handleMediaUpload, handleMediaGet, handleChatRate } from './handlers/chatApi';
 import { handleAccountsApi } from './handlers/accountsApi';
 import { handlePremiumCheckout } from './handlers/premiumApi';
 import { handleBkashClaim, handleBkashStatus } from './handlers/bkash';
@@ -76,6 +76,11 @@ export default {
       }
       if (path === '/api/chat/poll' && request.method === 'GET') {
         const res = await handlePoll(request, env);
+        logLine(path, null, started, res.status);
+        return res;
+      }
+      if (path === '/api/chat/rate' && request.method === 'POST') {
+        const res = await handleChatRate(request, env);
         logLine(path, null, started, res.status);
         return res;
       }

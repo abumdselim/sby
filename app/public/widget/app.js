@@ -41,6 +41,11 @@
     typingEl: document.getElementById('typing'),
     lightbox: document.getElementById('lightbox'),
     lightboxImg: document.getElementById('lightbox-img'),
+    brandbar: document.getElementById('brandbar'),
+    rateRow: document.getElementById('raterow'),
+    rateUp: document.getElementById('rate-up'),
+    rateDown: document.getElementById('rate-down'),
+    rateThanks: document.getElementById('ratethanks'),
   };
 
   var state = {
@@ -49,7 +54,10 @@
     lastSeq: 0,       // DO event log cursor
     accent: '#1B7CF7',
     offline: false,
-    media: false,     // plan capability — 📎 and 🎙 only exist when true
+    media: false,     // Pass 22 back-compat bit — true iff any non-photo kind is allowed
+    caps: { photo: false, voice: false, file: false, video: false, photoMaxBytes: 1000000 }, // Pass 23 per-kind capabilities
+    rated: false,     // the visitor's 👍/👎 for this chat (one POST, re-ratable)
+    ownerSeen: false, // an owner message exists → the rate row becomes eligible
     ws: null,
     wsRetries: 0,
     pollTimer: null,
@@ -184,8 +192,34 @@
     div.appendChild(meta);
     el.messages.appendChild(div);
     el.messages.scrollTop = el.messages.scrollHeight;
+    if (m.role === 'owner' && !pending) maybeShowRate(); // Pass 23: the 👍/👎 row becomes eligible after a real answer
     return div;
   }
+
+  // ---- chat rating (Pass 23, free on every plan) ----
+  // Shown once the conversation has a real owner reply; one row at the
+  // panel's bottom, 👍/👎, POST /api/chat/rate (the session cookie is the
+  // authority). One tap → thanks; the visitor can tap the other thumb to
+  // re-rate (INSERT OR REPLACE server-side).
+  function maybeShowRate() {
+    if (state.rated || !state.sessionId || !el.rateRow) return;
+    el.rateRow.hidden = false;
+  }
+  function sendRating(v) {
+    if (state.rated || !state.sessionId) return;
+    fetch(base + '/api/chat/rate', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ site_key: siteKey, rating: v }),
+    }).catch(function () {});
+    state.rated = true;
+    el.rateUp.disabled = true;
+    el.rateDown.disabled = true;
+    el.rateThanks.hidden = false;
+  }
+  el.rateUp.addEventListener('click', function () { sendRating(1); });
+  el.rateDown.addEventListener('click', function () { sendRating(-1); });
 
   function marksFor(status) {
     if (status === 'sent') return ' ✓';
@@ -229,17 +263,38 @@
       if (!b.ok) return;
       state.accent = b.color || '#1B7CF7';
       state.offline = !!b.offline;
-      // Plan capability (Pass 22): 📎 and 🎙 exist only when the site's plan
-      // carries media. No upsell text, no disabled/greyed buttons, no plan
-      // wording — the buttons are simply not there.
-      state.media = !!(b.capabilities && b.capabilities.media);
-      if (state.media) el.attach.hidden = false;
-      if (state.media && rec.mime) el.mic.hidden = false;
+      // Plan capabilities (Pass 23, per kind): photos work on EVERY plan now;
+      // voice / files / video only when the plan carries them. No upsell
+      // text, no disabled/greyed buttons, no plan wording — buttons the plan
+      // doesn't include are simply not there. `media` stays the Pass 22
+      // back-compat bit (any non-photo kind) for this file's own fallbacks.
+      var c = b.capabilities || {};
+      state.caps = {
+        photo: !!c.photo,
+        voice: !!c.voice,
+        file: !!c.file,
+        video: !!c.video,
+        photoMaxBytes: Number(c.photoMaxBytes) || 1000000,
+      };
+      state.media = !!(c.media || state.caps.voice || state.caps.file || state.caps.video || state.caps.photo);
+      var anyAttach = state.caps.photo || state.caps.file || state.caps.video;
+      if (anyAttach) {
+        el.attach.hidden = false;
+        el.pickPhoto.hidden = !state.caps.photo;
+        el.pickVideo.hidden = !state.caps.video;
+        el.pickFile.hidden = !state.caps.file;
+      }
+      if (state.caps.voice && rec.mime) el.mic.hidden = false;
+      // Premium sites may remove the "Supported by" footer (Pass 23 —
+      // enforced server-side at the config write; the flag is a capability,
+      // not plan wording).
+      if (b.hide_branding && el.brandbar) el.brandbar.hidden = true;
       document.documentElement.style.setProperty('--accent', state.accent);
       el.title.textContent = b.greeting || 'Chat';
       el.presence.className = 'dot' + (state.offline ? ' off' : '');
       if (state.offline) systemLine("We're away — leave a message, we'll reply in the morning.");
       (b.history || []).forEach(function (m) { addMsg(m); if (m.created_at) state.cursor = m.created_at; });
+      if ((b.history || []).some(function (m) { return m.role === 'owner'; })) maybeShowRate();
       if (!b.history || b.history.length === 0) {
         el.chips.hidden = false;
         ['What are your hours?', 'Can you help me?'].forEach(function (q) {
@@ -376,29 +431,46 @@
     el.file.value = '';
     if (!f || !state.sessionId) return;
     if (!/^image\/(jpeg|png|webp)$/.test(f.type)) {
-      systemLine('Images only — JPG, PNG or WebP.');
+      // HEIC and friends: one honest generic line — no format names, no plan wording.
+      systemLine("This photo format isn't supported — please pick a JPG, PNG or WebP.");
       return;
     }
-    toJpeg(f, function (blob, w, h) {
-      if (!blob) { systemLine("Couldn't read that image."); return; }
-      if (blob.size > 2 * 1024 * 1024) {
-        systemLine('That image is too large even after resizing.');
+    var cap = state.caps.photoMaxBytes || 1000000;
+    if (f.size <= cap) {
+      // Already inside the cap: full quality straight through (Premium's
+      // "full quality" promise; small Free photos skip recompression too).
+      sendPhotoBlob(f, null, null);
+      return;
+    }
+    // Client-side compression (Pass 23): canvas re-encode strips EXIF and
+    // walks a quality/size ladder until the photo fits the plan's cap.
+    toJpegScaled(f, cap, function (blob, w, h) {
+      if (!blob) { systemLine("This photo format isn't supported."); return; }
+      if (blob.size > cap) {
+        systemLine('That photo is too large even after compressing — try a smaller one or describe it in text.');
         return;
       }
-      var caption = el.text.value.trim();
-      el.text.value = '';
-      var localUrl = URL.createObjectURL(blob);
-      var bubble = addMsg({ role: 'visitor', text: caption, media: { id: localUrl, w: w, h: h, kind: 'photo' }, created_at: new Date().toISOString() }, true);
-      el.attach.classList.add('sending');
-      el.send.disabled = true;
-      uploadMedia(blob, 'photo', null, null, w, h).then(function (r) {
-        el.attach.classList.remove('sending');
-        el.send.disabled = false;
-        if (!r || !r.ok || !r.media_id) { failMedia(bubble, localUrl); return; }
-        postChat({ media_id: r.media_id, text: caption }, bubble, localUrl);
-      });
+      sendPhotoBlob(blob, w, h);
     });
   });
+
+  function sendPhotoBlob(blob, w, h) {
+    var caption = el.text.value.trim();
+    el.text.value = '';
+    var localUrl = URL.createObjectURL(blob);
+    var bubble = addMsg({ role: 'visitor', text: caption, media: { id: localUrl, w: w || 0, h: h || 0, kind: 'photo' }, created_at: new Date().toISOString() }, true);
+    el.attach.classList.add('sending');
+    el.send.disabled = true;
+    uploadMedia(blob, 'photo', null, null, w, h).then(function (r) {
+      el.attach.classList.remove('sending');
+      el.send.disabled = false;
+      if (!r || !r.ok || !r.media_id) {
+        failMedia(bubble, localUrl, r && r.error && r.error.message ? r.error.message : null);
+        return;
+      }
+      postChat({ media_id: r.media_id, text: caption }, bubble, localUrl);
+    });
+  }
 
   el.pdffile.addEventListener('change', function () {
     var f = el.pdffile.files && el.pdffile.files[0];
@@ -573,42 +645,58 @@
     resetPoll();
   }
 
-  function failMedia(bubble, localUrl) {
+  function failMedia(bubble, localUrl, hint) {
     bubble.remove();
     if (localUrl) URL.revokeObjectURL(localUrl);
-    systemLine('Could not send that attachment — try again.');
+    systemLine(hint || 'Could not send that attachment — try again.');
   }
 
-  function toJpeg(file, cb) {
+  // Photo compression ladder (Pass 23): longest edge ≤1600 px, JPEG ~0.8;
+  // over the cap → lower quality, then smaller edges, until it fits. The
+  // canvas re-encode always strips EXIF. Undecodable input → cb(null).
+
+  function toJpegScaled(file, capBytes, cb) {
     var img = new Image();
     var url = URL.createObjectURL(file);
+    var ladder = [
+      { max: 1600, q: 0.8 },
+      { max: 1600, q: 0.6 },
+      { max: 1280, q: 0.6 },
+      { max: 1024, q: 0.55 },
+      { max: 800, q: 0.5 },
+      { max: 640, q: 0.45 },
+    ];
     img.onload = function () {
-      try {
-        var MAXD = 1280;
-        var w = img.naturalWidth || img.width;
-        var h = img.naturalHeight || img.height;
-        var s = Math.min(1, MAXD / Math.max(w, h));
-        var cw = Math.max(1, Math.round(w * s));
-        var ch = Math.max(1, Math.round(h * s));
-        var cv = document.createElement('canvas');
-        cv.width = cw;
-        cv.height = ch;
-        var ctx = cv.getContext('2d');
-        ctx.fillStyle = '#ffffff'; // flatten transparency before JPEG encoding
-        ctx.fillRect(0, 0, cw, ch);
-        ctx.drawImage(img, 0, 0, cw, ch);
-        URL.revokeObjectURL(url);
-        cv.toBlob(function (blob) { cb(blob, cw, ch); }, 'image/jpeg', 0.8);
-      } catch (e) {
-        URL.revokeObjectURL(url);
-        cb(null, 0, 0);
-      }
+      URL.revokeObjectURL(url);
+      var w = img.naturalWidth || img.width;
+      var h = img.naturalHeight || img.height;
+      if (!w || !h) { cb(null, 0, 0); return; }
+      var i = 0;
+      var attempt = function () {
+        if (i >= ladder.length) { cb(null, 0, 0); return; }
+        var step = ladder[i++];
+        try {
+          var s = Math.min(1, step.max / Math.max(w, h));
+          var cw = Math.max(1, Math.round(w * s));
+          var ch = Math.max(1, Math.round(h * s));
+          var cv = document.createElement('canvas');
+          cv.width = cw;
+          cv.height = ch;
+          var ctx = cv.getContext('2d');
+          ctx.fillStyle = '#ffffff'; // flatten transparency before JPEG encoding
+          ctx.fillRect(0, 0, cw, ch);
+          ctx.drawImage(img, 0, 0, cw, ch);
+          cv.toBlob(function (blob) {
+            if (blob && blob.size <= capBytes) cb(blob, cw, ch);
+            else attempt();
+          }, 'image/jpeg', step.q);
+        } catch (e) { cb(null, 0, 0); }
+      };
+      attempt();
     };
     img.onerror = function () { URL.revokeObjectURL(url); cb(null, 0, 0); };
     img.src = url;
   }
-
-  // ---- lightbox ----
   function openLightbox(src) {
     el.lightboxImg.src = src;
     el.lightbox.classList.add('open');

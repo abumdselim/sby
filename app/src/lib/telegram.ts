@@ -109,6 +109,37 @@ export function pickTelegramPhoto(msg: TgMessage): TgPhotoSize | null {
   return null;
 }
 
+/** Free-plan photo reply picker (Pass 23): walk the sizes from LARGEST down
+ *  and take the first whose declared file_size fits the Free cap — Telegram
+ *  photos arrive progressive, so there is almost always a smaller variant
+ *  that fits. Sizes with no declared file_size are skipped (never guessed).
+ *  null → no variant fits; the caller degrades to the caption-as-text card. */
+export function pickFreePhoto(msg: TgMessage, capBytes: number): TgPhotoSize | null {
+  if (!msg.photo || !msg.photo.length) return null;
+  for (let i = msg.photo.length - 1; i >= 0; i--) {
+    const p = msg.photo[i]!;
+    if (typeof p.file_size === 'number' && p.file_size > 0 && p.file_size <= capBytes) return p;
+  }
+  return null;
+}
+
+/** Owner-card visitor context (Pass 23): ` · 🇧🇩 Android` appended when the
+ *  visitor row carries it. Empty string → the card is byte-identical to the
+ *  Pass 22 shape. */
+export function contextSuffix(ctx?: { country?: string | null; device?: string | null } | null): string {
+  if (!ctx) return '';
+  const flag = countryFlag(ctx.country ?? null);
+  const dev = ctx.device ? escapeHtml(ctx.device) : '';
+  if (!flag && !dev) return '';
+  return ` · ${[flag, dev].filter(Boolean).join(' ')}`;
+}
+
+/** Country-code → emoji flag (regional indicators). Empty for non-codes. */
+export function countryFlag(cc: string | null | undefined): string {
+  if (!cc || !/^[A-Z]{2}$/.test(cc)) return '';
+  return String.fromCodePoint(...[...cc].map((ch) => 0x1f1e6 + ch.charCodeAt(0) - 65));
+}
+
 export interface TgCallbackQuery {
   id: string;
   from: { id: number; first_name?: string; username?: string };
@@ -227,13 +258,15 @@ export async function sendOwnerMediaNotification(
   caption: string,
   sentAt: string,
   media: OwnerMediaPayload,
+  ctx?: { country?: string | null; device?: string | null } | null,
 ): Promise<{ ok: boolean; messageId?: number; error?: string; retryAfter?: number }> {
   const name = escapeHtml(visitorName || 'Visitor');
   const when = escapeHtml(sentAt.slice(11, 16)); // HH:MM UTC
   const page = pageUrl ? ` · ${escapeHtml(truncate(pageUrl, 40))}` : '';
+  const context = contextSuffix(ctx);
   const cap = escapeHtml(truncate(caption, 600));
   const card =
-    `<b>${name}</b> (${when} UTC${page})\n` +
+    `<b>${name}</b> (${when} UTC${page}${context})\n` +
     (cap ? `${cap}\n` : '') +
     `↩ Reply under this notification — your reply goes straight to the visitor.`;
   const common = {
@@ -326,13 +359,15 @@ export async function sendOwnerNotification(
   pageUrl: string | null,
   text: string,
   sentAt: string,
+  ctx?: { country?: string | null; device?: string | null } | null,
 ): Promise<{ ok: boolean; messageId?: number; error?: string; retryAfter?: number }> {
   const name = escapeHtml(visitorName || 'Visitor');
   const when = escapeHtml(sentAt.slice(11, 16)); // HH:MM UTC
   const page = pageUrl ? ` · ${escapeHtml(truncate(pageUrl, 40))}` : '';
+  const context = contextSuffix(ctx);
   const body = escapeHtml(truncate(text, 200));
   const card =
-    `<b>${name}</b> (${when} UTC${page})\n` +
+    `<b>${name}</b> (${when} UTC${page}${context})\n` +
     `${body}\n` +
     `↩ Reply under this notification — your reply goes straight to the visitor.`;
   const r = await callBotApi<TgMessage>('sendMessage', token, {

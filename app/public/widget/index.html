@@ -109,6 +109,15 @@
   #brandbar img { width: 12px; height: 12px; border-radius: 3px; }
   #brandbar a { text-decoration: none; display: inline-flex; align-items: center; gap: 3px; color: inherit; }
   #brandbar b { font-weight: 700; color: var(--text); }
+  #raterow { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 11.5px;
+             color: var(--muted); padding: 7px 8px; border-top: 1px solid var(--border); background: var(--card);
+             animation: fade 160ms ease; }
+  #raterow button { border: 1px solid var(--border); background: var(--bg); border-radius: 8px; font-size: 13px;
+                    padding: 3px 9px; cursor: pointer; }
+  #raterow button:hover { border-color: var(--accent); }
+  #rateq { margin-right: auto; margin-left: 6px; }
+  #ratethanks { color: #4ade80; font-weight: 600; margin-right: 6px; }
+  #raterow[hidden] { display: none; }
   @media (prefers-reduced-motion: reduce) {
     .msg { animation: none; transition: opacity 80ms; }
     #typing i { animation: none; }
@@ -152,7 +161,13 @@
   </form>
   <div id="typing" role="status" aria-label="The other side is typing"><i></i><i></i><i></i>&nbsp;typing…</div>
   <div id="rectime" role="status">● Recording — tap 🎙 again to send</div>
-  <div id="brandbar">Supported by <a href="https://try.standby.im" target="_blank" rel="noopener"><img src="/brand/icon.png" alt=""> <b>Standby.im</b></a></div>
+  <div id="brandbar">Supported by <a href="https://standby.im" target="_blank" rel="noopener"><img src="/brand/icon.png" alt=""> <b>Standby.im</b></a></div>
+  <div id="raterow" hidden>
+    <span id="rateq">Was this helpful?</span>
+    <button id="rate-up" type="button" aria-label="Yes, helpful">👍</button>
+    <button id="rate-down" type="button" aria-label="No">👎</button>
+    <span id="ratethanks" hidden>Thanks — noted!</span>
+  </div>
 </div>
 <div id="lightbox" role="dialog" aria-label="Photo preview"><img id="lightbox-img" alt="Photo preview"></div>
 <script src="./app.js" defer></script>

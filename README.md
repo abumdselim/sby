@@ -12,13 +12,16 @@ This repo contains the full documentation set **and the built product**:
   → Mini App dashboard), team answering (premium), self-serve password reset,
   and premium self-serve: prepaid codes, a payment-provider webhook (auto
   upgrade), and the `/premium/` checkout page (Pass 11 — set
-  `PREMIUM_CHECKOUT_URL` and the Buy button goes live), plus the Pass 22
-  plan tiers — Free (100 visitor messages/day, text-only; over-quota
-  messages stored + flagged, never lost) vs Premium (unlimited under fair
-  use, all media kinds incl. video ≤8 MB both directions). Deployed live at
-  **https://try.standby.im** (register: `/register/`, Mini App: `/mini/`,
-  premium: `/premium/`, live widget demo: `/demo/`, legacy dashboard:
-  `/admin/`). Build log:
+  `PREMIUM_CHECKOUT_URL` and the Buy button goes live), plus the Pass 22–23
+  plan tiers — Free (100 visitor messages/day + compressed photos, 15-day
+  history; over-quota messages stored + flagged, never lost) vs Premium
+  (unlimited under fair use, full-quality photos, voice/file/video ≤8 MB,
+  365-day history, the monthly Telegram report with CSV + HTML exports,
+  media on private R2). Deployed live at **https://standby.im** (also served
+  at https://try.standby.im — both hosts run the same Worker; register:
+  `/register/`, Mini App: `/mini/`, premium: `/premium/`, privacy:
+  `/privacy/`, live widget demo: `/demo/`, legacy dashboard: `/admin/`).
+  Build log:
   `app/WORKLOG.md`; runbook: `app/docs/troubleshooting.md`; launch plan:
   `app/docs/launch-runbook.md`.
 - The folders below are the documentation it was built from.

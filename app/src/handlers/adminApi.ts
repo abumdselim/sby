@@ -29,7 +29,8 @@ import type { RateLimiter, OwnerPusher, RoomApi } from '../lib/ratelimit';
 import { MAX_ATTEMPTS } from '../lib/outbox';
 import { attemptPendingRow, type PendingRowWithSite } from './scheduled';
 import { lookupConfig } from './chatApi';
-import { dailyLimitFor } from '../lib/plan';
+import { dailyLimitFor, featuresForSite, planForSite } from '../lib/plan';
+import { enqueueReportNow } from '../lib/reports';
 
 const ADMIN_COOKIE = 'standby_admin';
 const SESSION_DAYS = 7;
@@ -503,11 +504,19 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
     const offline = typeof body.offline_hours === 'string' && /^\d{2}:\d{2}-\d{2}:\d{2}$/.test(body.offline_hours) ? body.offline_hours : body.offline_hours === null ? null : cur.offline_hours;
     const isActive = typeof body.is_active === 'boolean' ? (body.is_active ? 1 : 0) : site.is_active;
     const domain = typeof body.domain === 'string' ? body.domain.slice(0, 200) : site.domain;
+    // Pass 23: hide_branding is PREMIUM-only — a free site's config write can
+    // never turn it on (the widget footer "Supported by Standby.im" is the
+    // honest Free-plan trade).
+    let hideBranding = cur.hide_branding ?? 0;
+    if (typeof body.hide_branding === 'boolean') {
+      const plan = await env.DB.prepare(`SELECT plan FROM accounts WHERE site_id = ?`).bind(site.id).first<{ plan: string }>();
+      hideBranding = body.hide_branding && plan?.plan === 'premium' ? 1 : 0;
+    }
 
     await env.DB.batch([
       env.DB.prepare(
-        `UPDATE site_configs SET greeting = ?, accent_color = ?, position = ?, offline_hours = ?, is_active = ? WHERE site_id = ?`,
-      ).bind(greeting, accent, position, offline, isActive, site.id),
+        `UPDATE site_configs SET greeting = ?, accent_color = ?, position = ?, offline_hours = ?, is_active = ?, hide_branding = ? WHERE site_id = ?`,
+      ).bind(greeting, accent, position, offline, isActive, hideBranding, site.id),
       env.DB.prepare(`UPDATE sites SET domain = ?, is_active = ? WHERE id = ?`).bind(domain, isActive, site.id),
     ]);
     return jsonOk({ site_key: site.site_key, snippet: snippetFor(site.site_key, host(env, request)) });
@@ -725,9 +734,10 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
   }
 
   // GET /admin/api/report?site_id=&days=14 — daily rollup + live totals
-  // (Mini App report view + dashboard; days capped 7…90). Pass 22: the
-  // response also carries the plan + today's visitor-message usage so the
-  // Home tab can render the usage meter (messages_today / daily_limit).
+  // (Mini App report view + dashboard; days capped 7…90). Pass 22: plan +
+  // today's usage. Pass 23: retention windows (B5 — "History kept: 15 days
+  // (photos 7 days)" / "365 days"), the monthly-report setting, chat
+  // ratings and the storage accounting field.
   if (head === 'report' && method === 'GET') {
     const site = await requireOwnedSite(request, env, url.searchParams.get('site_id') ?? '');
     const days = Math.min(90, Math.max(7, Number(url.searchParams.get('days') ?? 14) || 14));
@@ -744,18 +754,80 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
         (SELECT COUNT(*) FROM chat_messages WHERE site_id = ?) AS total_messages,
         (SELECT COUNT(*) FROM chat_messages WHERE site_id = ? AND role = 'owner') AS total_replies,
         (SELECT COUNT(*) FROM visitors WHERE site_id = ?) AS total_customers,
-        (SELECT COUNT(*) FROM chat_messages WHERE site_id = ? AND created_at >= ? AND role = 'visitor') AS messages_today`,
+        (SELECT COUNT(*) FROM chat_messages WHERE site_id = ? AND created_at >= ? AND role = 'visitor') AS messages_today,
+        (SELECT COALESCE(AVG(rating), 0) FROM chat_ratings WHERE site_id = ?) AS rating_avg,
+        (SELECT COUNT(*) FROM chat_ratings WHERE site_id = ?) AS rating_count`,
     )
-      .bind(site.id, site.id, site.id, site.id, site.id, day0)
-      .first<{ total_chats: number; total_messages: number; total_replies: number; total_customers: number; messages_today: number }>();
+      .bind(site.id, site.id, site.id, site.id, site.id, day0, site.id, site.id)
+      .first<{ total_chats: number; total_messages: number; total_replies: number; total_customers: number; messages_today: number; rating_avg: number; rating_count: number }>();
     const { plan, limit } = await dailyLimitFor(env, site);
+    const features = await featuresForSite(env, site.id);
+    const acct = await env.DB.prepare(
+      `SELECT report_enabled, report_now_at, user_id FROM accounts WHERE site_id = ?`,
+    )
+      .bind(site.id)
+      .first<{ report_enabled: number; report_now_at: string | null; user_id: string | null }>();
+    const storage = await env.DB.prepare(
+      `SELECT COALESCE(SUM(media_bytes), 0) AS b FROM site_storage WHERE site_id = ?`,
+    )
+      .bind(site.id)
+      .first<{ b: number }>();
     return jsonOk({
       daily: daily.results,
-      totals: totals ?? { total_chats: 0, total_messages: 0, total_replies: 0, total_customers: 0, messages_today: 0 },
+      totals: totals ?? { total_chats: 0, total_messages: 0, total_replies: 0, total_customers: 0, messages_today: 0, rating_avg: 0, rating_count: 0 },
       plan,
       daily_limit: plan === 'premium' ? null : limit, // premium shows Unlimited
       daily_reset: '00:00 UTC',
+      // B5 — retention, straight from the plan features (grace-aware):
+      retention_days: features.retentionDays,
+      photo_retention_days: features.photoRetentionDays,
+      monthly_report: features.monthlyReport,
+      report_enabled: acct?.report_enabled === 1,
+      report_now_at: acct?.report_now_at ?? null,
+      user_id: acct?.user_id ?? null,
+      storage_bytes: storage?.b ?? 0,
+      rating_avg: totals?.rating_avg ?? 0,
+      rating_count: totals?.rating_count ?? 0,
     });
+  }
+
+  // POST /admin/api/settings/report?site_id= {enabled:boolean} — the owner's
+  // "Monthly report in Telegram" toggle (C3). Owner-only. Toggling ON needs
+  // Premium (the report is the perk); toggling OFF is always allowed.
+  if (head === 'settings' && parts[1] === 'report' && method === 'POST') {
+    const site = await requireOwnedSiteOwner(request, env, url.searchParams.get('site_id') ?? '');
+    const body = (await request.json().catch(() => null)) as { enabled?: boolean } | null;
+    if (!body || typeof body.enabled !== 'boolean') throw new ApiError(400, 'bad_request', 'enabled:boolean required');
+    if (body.enabled) {
+      const plan = await planForSite(env, site.id);
+      if (plan !== 'premium') throw new ApiError(403, 'feature_unavailable', 'monthly reports are a premium feature');
+    }
+    await env.DB.prepare(`UPDATE accounts SET report_enabled = ? WHERE site_id = ?`)
+      .bind(body.enabled ? 1 : 0, site.id)
+      .run();
+    return jsonOk({ enabled: body.enabled });
+  }
+
+  // POST /admin/api/report/send-now?site_id= — "Send last month's report
+  // now" (C3): the SAME pipeline as the monthly run, once per 24 h per site,
+  // Premium only (free → 403). The job runs on the next cron ticks.
+  if (head === 'report' && parts[1] === 'send-now' && method === 'POST') {
+    const site = await requireOwnedSiteOwner(request, env, url.searchParams.get('site_id') ?? '');
+    const plan = await planForSite(env, site.id);
+    if (plan !== 'premium') throw new ApiError(403, 'feature_unavailable', 'monthly reports are a premium feature');
+    const acct = await env.DB.prepare(
+      `SELECT id, user_id, business_name, plan, telegram_chat_id, report_now_at FROM accounts WHERE site_id = ?`,
+    )
+      .bind(site.id)
+      .first<{ id: string; user_id: string; business_name: string; plan: string; telegram_chat_id: number | null; report_now_at: string | null }>();
+    if (!acct) throw new ApiError(404, 'not_found', 'no account');
+    if (acct.report_now_at && Date.now() - Date.parse(acct.report_now_at) < 24 * 3600 * 1000) {
+      const nextAt = new Date(Date.parse(acct.report_now_at) + 24 * 3600 * 1000).toISOString().slice(11, 16);
+      throw new ApiError(429, 'rate_limited', `a report was already requested today — try again after ${nextAt} UTC`);
+    }
+    const month = await enqueueReportNow(env, site.id);
+    await env.DB.prepare(`UPDATE accounts SET report_now_at = ? WHERE id = ?`).bind(nowIso(), acct.id).run();
+    return jsonOk({ queued: true, month });
   }
 
   // ---- team answering (premium) ----

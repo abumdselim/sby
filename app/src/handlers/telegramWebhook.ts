@@ -5,10 +5,11 @@
 
 import type { Env, SiteRow, AccountRow, ChatMessageRow } from '../lib/types';
 import { timingSafeEqual } from '../lib/crypto';
-import { callBotApi, sanitizeForTelegram, escapeHtml, pickTelegramPhoto, isImageDocument, downloadTelegramFile, hasSupportedContent, hasUnsupportedMedia, pickOwnerMedia, type TgUpdate, type TgMessage, type OwnerMedia } from '../lib/telegram';
-import { MEDIA_MAX_BYTES, VIDEO_MAX_BYTES, maxBytesForKind, sniffForKind, putMedia, sanitizeMediaName, type MediaRef } from '../lib/media';
+import { callBotApi, sanitizeForTelegram, escapeHtml, pickTelegramPhoto, isImageDocument, downloadTelegramFile, hasSupportedContent, hasUnsupportedMedia, pickOwnerMedia, pickFreePhoto, type TgUpdate, type TgMessage, type OwnerMedia } from '../lib/telegram';
+import { MEDIA_MAX_BYTES, VIDEO_MAX_BYTES, maxBytesForKind, sniffForKind, sanitizeMediaName, type MediaRef, type MediaKind } from '../lib/media';
+import { putMediaObject } from '../lib/mediaStore';
 import { nowIso, newId, ACCOUNT_USER_ID_RE, TEAM_INVITE_CODE_RE, MAX_TEAM_MEMBERS } from '../lib/types';
-import { planForSite } from '../lib/plan';
+import { planForSite, FREE_PHOTO_MAX_BYTES } from '../lib/plan';
 import { handleBkashCallback, listPendingBkashClaims, operatorChatId } from './bkash';
 import type { OwnerPusher } from '../lib/ratelimit';
 import { jsonErr } from '../lib/types';
@@ -191,7 +192,7 @@ async function handleSharedStart(
     // Bare /start: welcome onboarding. Never binds anything.
     await callBotApi('sendMessage', token, {
       chat_id: chatId,
-      text: '👋 Welcome to Standby! Your website chat lands right here in Telegram.\n\nNew here? Create your business at https://try.standby.im/register/ — you get a user ID (sb-…). Send it to this chat and you\'re connected.\n\nAlready registered? Just send your user ID.',
+      text: '👋 Welcome to Standby! Your website chat lands right here in Telegram.\n\nNew here? Create your business at https://standby.im/register/ — you get a user ID (sb-…). Send it to this chat and you\'re connected.\n\nAlready registered? Just send your user ID.',
     });
     return;
   }
@@ -296,17 +297,18 @@ async function routeSharedMessage(
       return;
     }
 
-    // Photo / voice / PDF / video reply (Pass 17 + 19 + 22): media is
-    // PREMIUM — on a free site the caption (if any) is delivered as a normal
-    // text reply and the owner gets one explanation card, nothing is
-    // downloaded, no KV write.
+    // Photo / voice / PDF / video reply (Pass 17 + 19 + 22 + 23): PHOTOS are
+    // Free now — the owner's photo reply is delivered (the largest Telegram
+    // variant that fits the Free 1 MB cap). Voice, files and video stay
+    // Premium: the caption (if any) is delivered as a normal text reply and
+    // the owner gets one explanation card, nothing is downloaded, no write.
     const media = pickOwnerMedia(msg);
     if (media) {
-      if ((await planForSite(env, target.site_id)) !== 'premium') {
-        await deliverFreeMediaReply(env, { siteId: target.site_id, sessionId: target.session_id, chatId, msg, token: env.AUTH_BOT_TOKEN });
+      if ((await planForSite(env, target.site_id)) === 'premium') {
+        await storeOwnerMedia(env, { siteId: target.site_id, sessionId: target.session_id, chatId, msg, token: env.AUTH_BOT_TOKEN, media });
         return;
       }
-      await storeOwnerMedia(env, { siteId: target.site_id, sessionId: target.session_id, chatId, msg, token: env.AUTH_BOT_TOKEN, media });
+      await routeFreeMediaReply(env, { siteId: target.site_id, sessionId: target.session_id, chatId, msg, token: env.AUTH_BOT_TOKEN, media });
       return;
     }
 
@@ -496,7 +498,7 @@ async function handleTeamJoin(
     // The plan was downgraded after the invite was issued.
     await callBotApi('sendMessage', token, {
       chat_id: chatId,
-      text: 'Team answering is a premium feature and this business is no longer premium. 📈 The owner can upgrade at https://try.standby.im/register/ (or contact support).',
+      text: 'Team answering is a premium feature and this business is no longer premium. 📈 The owner can upgrade at https://standby.im/register/ (or contact support).',
     });
     return;
   }
@@ -543,7 +545,7 @@ async function handleTeamJoin(
     ).bind(fromId, handle, nowIso()),
   ]);
 
-  const host = env.WORKER_HOST ?? 'https://try.standby.im';
+  const host = env.WORKER_HOST ?? 'https://standby.im';
   await callBotApi('sendMessage', token, {
     chat_id: chatId,
     text:
@@ -609,7 +611,7 @@ async function handleAccountAuth(
   if (other && (other.plan === 'free' || account.plan === 'free')) {
     await callBotApi('sendMessage', token, {
       chat_id: chatId,
-      text: 'One Telegram account manages one business on the free plan. 📈 Premium unlocks more businesses and team members — upgrade at https://try.standby.im/register/ (or contact support).',
+      text: 'One Telegram account manages one business on the free plan. 📈 Premium unlocks more businesses and team members — upgrade at https://standby.im/register/ (or contact support).',
     });
     return;
   }
@@ -638,7 +640,7 @@ async function handleAccountAuth(
  *  connection, and one button opens the Mini App dashboard. Also installs
  *  the dashboard as the chat's ☰ menu button so it is always one tap away. */
 async function sendBusinessWelcome(env: Env, account: AccountRow, chatId: number): Promise<void> {
-  const host = env.WORKER_HOST ?? 'https://try.standby.im';
+  const host = env.WORKER_HOST ?? 'https://standby.im';
   const caption =
     `✅ <b>${escapeHtml(account.business_name)}</b> is connected!\n\n` +
     `Customer messages from your site arrive right here — reply under any notification and your answer reaches that visitor instantly.\n\n` +
@@ -753,20 +755,21 @@ async function routeMessage(env: Env, site: SiteRow, msg: TgMessage): Promise<vo
       });
       return;
     }
-    // Photo / voice / PDF / video reply (Pass 17 + 19 + 22) — bytes land in
-    // KV, the caption in D1. Media is premium: a free site (wizard sites
-    // included) gets the caption-as-text + explanation treatment.
+    // Photo / voice / PDF / video reply (Pass 17 + 19 + 22 + 23) — bytes land
+    // in R2, the caption in D1. Photos are Free now: the free path picks the
+    // largest Telegram variant that fits the 1 MB cap; voice/file/video stay
+    // Premium (caption-as-text + explanation card).
     const media = pickOwnerMedia(msg);
     if (media) {
       const siteToken = (await tokenFor(env, site)) ?? '';
-      if ((await planForSite(env, site.id)) !== 'premium') {
-        await deliverFreeMediaReply(env, { siteId: site.id, sessionId: target.session_id, chatId: site.owner_chat_id!, msg, token: siteToken });
+      if ((await planForSite(env, site.id)) === 'premium') {
+        await storeOwnerMedia(env, {
+          siteId: site.id, sessionId: target.session_id, chatId: site.owner_chat_id!, msg,
+          token: siteToken, media,
+        });
         return;
       }
-      await storeOwnerMedia(env, {
-        siteId: site.id, sessionId: target.session_id, chatId: site.owner_chat_id!, msg,
-        token: siteToken, media,
-      });
+      await routeFreeMediaReply(env, { siteId: site.id, sessionId: target.session_id, chatId: site.owner_chat_id!, msg, token: siteToken, media });
       return;
     }
     if (!hasSupportedContent(msg)) {
@@ -824,16 +827,50 @@ export async function tokenFor(env: Env, site: SiteRow): Promise<string | null> 
   return openSecret(env.MASTER_SECRET, site.telegram_bot_token);
 }
 
-/** FREE-site media reply (Pass 22): no download, no KV write. If the
- *  reply carried a caption it is delivered as a normal text reply (the
- *  words always survive), and the owner gets ONE explanation card with the
- *  upgrade link — once per update is guaranteed by the webhook's own
- *  processed_updates dedupe, this runs only inside a routed update. */
+/** FREE-site media reply routing (Pass 23). PHOTOS are Free: pick the
+ *  largest Telegram variant that fits the 1 MB Free cap (progressive sizes
+ *  make this almost always possible) and deliver it through the normal
+ *  store path. Voice, files and video stay Premium: no download, no write —
+ *  the caption (if any) is delivered as a normal text reply (the words
+ *  always survive) and the owner gets ONE explanation card. Once per update
+ *  is guaranteed by the webhook's own processed_updates dedupe. */
+async function routeFreeMediaReply(
+  env: Env,
+  args: { siteId: string; sessionId: string; chatId: number; msg: TgMessage; token: string; media: OwnerMedia },
+): Promise<void> {
+  if (args.media.kind === 'photo') {
+    const fit = pickFreePhoto(args.msg, FREE_PHOTO_MAX_BYTES);
+    if (fit) {
+      // Photos work on Free — deliver through the same store path as
+      // premium, capped at the fitting variant.
+      await storeOwnerMedia(env, {
+        siteId: args.siteId,
+        sessionId: args.sessionId,
+        chatId: args.chatId,
+        msg: args.msg,
+        token: args.token,
+        media: { kind: 'photo', fileId: fit.file_id, w: fit.width, h: fit.height, name: null },
+        capBytes: FREE_PHOTO_MAX_BYTES,
+        capExplainsFree: true,
+      });
+      return;
+    }
+    // No declared variant fits (rare): degrade honestly — caption-as-text.
+    await deliverFreeMediaReply(env, { ...args, kind: 'photo', reason: 'size' });
+    return;
+  }
+  await deliverFreeMediaReply(env, { ...args, kind: args.media.kind, reason: 'plan' });
+}
+
+/** The explanation + caption-as-text degrade for a Premium-only reply kind
+ *  (voice / file / video) — or a free photo too large for every declared
+ *  variant. Updated for Pass 23: the wording leads with what DOES work
+ *  ("Photos work on the Free plan"). */
 async function deliverFreeMediaReply(
   env: Env,
-  args: { siteId: string; sessionId: string; chatId: number; msg: TgMessage; token: string },
+  args: { siteId: string; sessionId: string; chatId: number; msg: TgMessage; token: string; kind: MediaKind; reason: 'plan' | 'size' },
 ): Promise<void> {
-  const host = env.WORKER_HOST ?? 'https://try.standby.im';
+  const host = env.WORKER_HOST ?? 'https://standby.im';
   const acct = await env.DB.prepare(`SELECT user_id FROM accounts WHERE site_id = ?`)
     .bind(args.siteId)
     .first<{ user_id: string }>();
@@ -858,24 +895,31 @@ async function deliverFreeMediaReply(
     await stub.pushOwnerMessage(caption, id, null).catch(() => undefined);
   }
 
+  const kindWord = args.kind === 'voice' ? 'Voice notes' : args.kind === 'video' ? 'Videos' : 'Files';
+  const explanation =
+    args.kind === 'photo'
+      ? `That photo is over the 1 MB the Free plan can relay and Telegram offered no smaller copy. The caption was delivered as text. Photos work on the Free plan up to 1 MB; Premium relays full quality → ${upgrade}`
+      : caption
+        ? `${kindWord} are a Premium feature — photos work on the Free plan. Your text reply was delivered.\nUpgrade → ${upgrade}`
+        : `Nothing was delivered — ${kindWord.toLowerCase()} are a Premium feature. Photos and text work on the Free plan.\nReply with text or a photo, or upgrade → ${upgrade}`;
   await callBotApi('sendMessage', args.token, {
     chat_id: args.chatId,
-    text: caption
-      ? `Photos, files, voice notes and videos are a Premium feature. Your text reply was delivered.\nUpgrade → ${upgrade}`
-      : `Nothing was delivered — photos, files, voice notes and videos are a Premium feature.\nReply with text, or upgrade → ${upgrade}`,
+    text: explanation,
     disable_web_page_preview: true,
   });
 }
 
 /** Owner sent a PHOTO, VOICE note, audio file, DOCUMENT or VIDEO anchored
- *  to a customer message (Pass 17 + 19 + 22):
- *  getFile → download → re-sniff by kind → KV (`media:<id>`, 90-day TTL) →
- *  D1 row (media_kind + media_name) → widget push with the media ref.
- *  Degradation keeps the words: download fails / oversized / bytes don't
- *  match the kind → the caption still arrives as text with an emoji prefix.
- *  Video cap 8 MB (Telegram's bot download limit is 20 MB — the refusal is
- *  ours, stated honestly to the owner). A non-PDF document can't be
- *  delivered at all: explanation to the owner, no row. */
+ *  to a customer message (Pass 17 + 19 + 22 + 23):
+ *  getFile → download → re-sniff by kind → MediaStore (R2 + the D1 ledger
+ *  row + the byte counter) → D1 message row → widget push with the media
+ *  ref. Degradation keeps the words: download fails / oversized / bytes
+ *  don't match the kind → the caption still arrives as text with an emoji
+ *  prefix. Video cap 8 MB (Telegram's bot download limit is 20 MB — the
+ *  refusal is ours, stated honestly to the owner). Free-plan photo replies
+ *  are capped at 1 MB (routeFreeMediaReply passes capBytes + a variant that
+ *  already fits; a post-download overflow degrades honestly). A non-PDF
+ *  document can't be delivered at all: explanation to the owner, no row. */
 async function storeOwnerMedia(
   env: Env,
   args: {
@@ -886,25 +930,28 @@ async function storeOwnerMedia(
     token: string;
     viaMember?: string | null;
     media: OwnerMedia;
+    capBytes?: number; // Pass 23: Free photo replies cap at 1 MB
+    capExplainsFree?: boolean; // the oversize explanation names the Free cap
   },
 ): Promise<void> {
   const m = args.media;
   let stored: { id: string; w: number; h: number; kind: 'photo' | 'voice' | 'file' | 'video'; name: string | null; dur: number | null } | null = null;
 
   // Genuine typing signal (Pass 20): media replies take real work (getFile →
-  // download → KV) — the visitor's widget shows the typing indicator for
+  // download → store) — the visitor's widget shows the typing indicator for
   // exactly the duration that work is in flight, then the message lands.
   // Telegram's Bot API never tells bots when a user starts typing, so this
   // is the only honest "typing from the Telegram side" there can be.
   const roomStub = env.SESSION_ROOM.get(env.SESSION_ROOM.idFromName(args.sessionId)) as unknown as OwnerPusher;
   await roomStub.pushTyping().catch(() => undefined);
 
-  const cap = maxBytesForKind(m.kind);
+  const cap = args.capBytes ?? maxBytesForKind(m.kind);
+  const capLabel = args.capExplainsFree ? '1 MB (Free plan)' : m.kind === 'video' ? '8 MB' : '2 MB';
   const d = await downloadTelegramFile(args.token, m.fileId);
   if (d.ok && d.bytes && d.bytes.byteLength > cap && m.kind === 'video') {
     // Oversized video: Telegram would fetch up to 20 MB — our store caps
-    // video at 8 MB so the KV budget stays bounded. Refuse the bytes, keep
-    // the words (the degrade below delivers the caption), explain once.
+    // video at 8 MB so the storage budget stays bounded. Refuse the bytes,
+    // keep the words (the degrade below delivers the caption), explain once.
     await callBotApi('sendMessage', args.token, {
       chat_id: args.chatId,
       text: `That video is over the 8 MB limit Standby can relay — the caption (if any) was delivered as text. Try a shorter clip, or describe it in a reply.`,
@@ -916,8 +963,8 @@ async function storeOwnerMedia(
       const w = m.kind === 'photo' ? m.w : 0;
       const h = m.kind === 'photo' ? m.h : 0;
       const name = m.kind === 'file' ? sanitizeMediaName(m.name) : null;
-      const id = await putMedia(env, d.bytes, mime, w, h, { kind: m.kind, name, dur: m.kind === 'voice' || m.kind === 'video' ? m.dur : undefined });
-      stored = { id, w, h, kind: m.kind, name, dur: m.kind === 'voice' || m.kind === 'video' ? m.dur : null };
+      const ref = await putMediaObject(env, args.siteId, d.bytes, mime, { kind: m.kind, w, h, name, dur: m.kind === 'voice' || m.kind === 'video' ? m.dur : undefined });
+      stored = { id: ref.id, w: ref.w, h: ref.h, kind: m.kind, name: ref.name, dur: m.kind === 'voice' || m.kind === 'video' ? m.dur : null };
     } else if (m.kind === 'file') {
       // The document's bytes are not a PDF — undeliverable, no row, explain.
       await callBotApi('sendMessage', args.token, {
@@ -926,6 +973,13 @@ async function storeOwnerMedia(
       });
       return;
     }
+  } else if (d.ok && d.bytes && d.bytes.byteLength > cap && m.kind === 'photo' && args.capExplainsFree) {
+    // Free photo reply whose downloaded bytes still overflow the cap (the
+    // declared file_size lied): keep the words, explain the cap honestly.
+    await callBotApi('sendMessage', args.token, {
+      chat_id: args.chatId,
+      text: `That photo is over the ${capLabel} the Free plan can relay — the caption (if any) was delivered as text. Premium relays full-quality photos.`,
+    });
   }
 
   const caption = sanitizeForTelegram(args.msg.caption ?? '');

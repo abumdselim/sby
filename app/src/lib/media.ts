@@ -157,30 +157,6 @@ export function clampDur(v: number): number {
   return Number.isFinite(v) ? Math.min(600, Math.max(0, Math.round(v))) : 0;
 }
 
-/** Store bytes; returns the media id. Throws on KV failure (caller decides
- *  whether that's fatal — visitor upload: 500; telegram receive: degrade). */
-export async function putMedia(
-  env: { CACHE: KVNamespace },
-  bytes: Uint8Array,
-  mime: string,
-  w: number,
-  h: number,
-  opts?: { kind?: MediaKind; name?: string | null; dur?: number },
-): Promise<string> {
-  const { newId } = await import('./types');
-  const id = newId();
-  const kind = opts?.kind ?? 'photo';
-  const meta: MediaMeta = {
-    t: mime,
-    w: clampDim(w),
-    h: clampDim(h),
-    k: kind,
-    ...(kind === 'file' && sanitizeMediaName(opts?.name) ? { n: sanitizeMediaName(opts?.name)! } : {}),
-    ...(kind === 'voice' && opts?.dur ? { d: clampDur(opts.dur) } : {}),
-  };
-  await env.CACHE.put(mediaKey(id), bytes, {
-    metadata: meta,
-    expirationTtl: MEDIA_TTL_SEC,
-  });
-  return id;
-}
+// putMedia (the KV-only store) moved to lib/mediaStore.ts in Pass 23 — R2 is
+// the store for all new media, KV stays a read-only legacy fallback. This
+// file keeps the sniffing/limits/metadata contract.

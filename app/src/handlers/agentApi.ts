@@ -19,7 +19,7 @@ import { checkLimits } from '../lib/ratelimit';
 import type { RateLimiter } from '../lib/ratelimit';
 import { insertVisitorMessage, lookupSite, lookupConfig } from './chatApi';
 
-const HOST_FALLBACK = 'https://try.standby.im';
+const HOST_FALLBACK = 'https://standby.im';
 export const CORS_HEADERS: Record<string, string> = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers': 'authorization, content-type, mcp-protocol-version, mcp-session-id',
@@ -223,7 +223,7 @@ export async function agentCheckInstall(env: Env, ctx: AgentCtx, rawUrl: unknown
 
   let res: Response;
   try {
-    res = await fetch(u.toString(), { redirect: 'follow', headers: { 'user-agent': 'StandbyInstallChecker/1.0 (+https://try.standby.im)' } });
+    res = await fetch(u.toString(), { redirect: 'follow', headers: { 'user-agent': 'StandbyInstallChecker/1.0 (+https://standby.im)' } });
   } catch (e) {
     return jsonRecord({ ok: false, url: u.toString(), checks: { page_reachable: false }, advice: ['the page could not be fetched — check DNS/HTTPS', String(e).slice(0, 200)] });
   }

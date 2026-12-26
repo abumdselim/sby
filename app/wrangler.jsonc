@@ -1,10 +1,20 @@
-// Standby — one Worker, four storage bindings, static assets.
-// Free-tier contract: no paid bindings, no Queues, no R2, no Service Bindings.
+// Standby — one Worker, four storage bindings + the R2 media store, static
+// assets. Cloudflare contract: free-tier D1/KV/DO/cron; R2 (free tier, 10 GB)
+// is the media store since Pass 23 — a PRIVATE bucket, never a public URL.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "standby-core",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
+  // Pass 23: the product lives on the APEX domain now (the owner's call —
+  // "standby.im ডোমেনে লাইভ হবে, আর সাবডোমেনে না"). Custom domains are
+  // attached at deploy; try.standby.im stays attached too (existing widget
+  // snippets keep working — both hosts run this same Worker).
+  "routes": [
+    { "pattern": "standby.im", "custom_domain": true },
+    { "pattern": "www.standby.im", "custom_domain": true },
+    { "pattern": "try.standby.im", "custom_domain": true }
+  ],
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
@@ -37,7 +47,7 @@
   // All optional: unset → the page shows its fallback (redeem a code / ask in
   // the bot).
   "vars": {
-    "WORKER_HOST": "https://try.standby.im"
+    "WORKER_HOST": "https://standby.im"
   },
   "d1_databases": [
     {
@@ -51,6 +61,17 @@
     {
       "binding": "CACHE",
       "id": "460f5ea10f5240c5923c9835faaaf4c5"
+    }
+  ],
+  // Pass 23: the private media store. Both buckets are created with
+  // `wrangler r2 bucket create` (see the worklog for the exact commands +
+  // the 400-day lifecycle rule). preview_bucket_name is used by wrangler dev
+  // AND the vitest in-Workers tests, keeping tests on the same code paths.
+  "r2_buckets": [
+    {
+      "binding": "MEDIA_BUCKET",
+      "bucket_name": "standby-media",
+      "preview_bucket_name": "standby-media-preview"
     }
   ],
   "durable_objects": {

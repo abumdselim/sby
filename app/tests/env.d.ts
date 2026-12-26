@@ -12,6 +12,7 @@ declare global {
     interface Env {
       DB: D1Database;
       CACHE: KVNamespace;
+      MEDIA_BUCKET: R2Bucket; // Pass 23 — miniflare simulates R2 from wrangler.jsonc
       SESSION_ROOM: DurableObjectNamespace;
       IP_GUARD: DurableObjectNamespace;
       ASSETS: Fetcher;

@@ -439,10 +439,14 @@
       // chats; billing belongs to the owner).
       var usage = '';
       var limit = b.daily_limit;
+      // B5 (Pass 23): the retention line is honest on both plans.
+      var kept = b.retention_days === 365
+        ? 'History kept: 365 days'
+        : 'History kept: ' + b.retention_days + ' days (photos ' + b.photo_retention_days + ' days)';
       if (limit == null) {
         usage = '<div class="usage"><div class="row"><b>Messages today</b>' +
           '<span class="num"><span class="unl">Unlimited</span> · Premium</span></div>' +
-          '<div class="reset">Fair use applies — resets 00:00 UTC</div></div>';
+          '<div class="reset">' + kept + ' · fair use applies · resets 00:00 UTC</div></div>';
       } else {
         var used = Math.max(0, t.messages_today || 0);
         var pct = Math.min(100, Math.round((used / limit) * 100));
@@ -450,20 +454,21 @@
         usage = '<div class="usage"><div class="row"><b>Messages today</b>' +
           '<span class="num"><b>' + used + '</b> / ' + limit + ' · Free plan</span></div>' +
           '<div class="bar"><i class="' + (cls ? cls.replace(' ', '') : '') + '" style="width:' + pct + '%"></i></div>' +
-          '<div class="reset">Resets 00:00 UTC · your replies never count</div>' +
+          '<div class="reset">' + kept + ' · resets 00:00 UTC · your replies never count</div>' +
           (pct >= 80 && state.role === 'owner'
-            ? '<a class="up" href="/premium/' + (state.userId ? '?user=' + encodeURIComponent(state.userId) : '') + '">Get Premium → unlimited messages</a>'
+            ? '<a class="up" href="/premium/' + (state.userId ? '?user=' + encodeURIComponent(state.userId) : '') + '">Get Premium → unlimited messages + 365-day history</a>'
             : '') +
           '</div>';
       }
       view.innerHTML =
         usage +
+        (state.role === 'owner' && b.monthly_report ? reportCard(b) : '') +
         '<div id="obwrap"></div>' +
         '<div class="grid">' +
         '<div class="stat"><b>' + (t.messages_today || 0) + '</b><span>messages today</span></div>' +
         '<div class="stat"><b>' + (t.total_chats || 0) + '</b><span>total chats</span></div>' +
         '<div class="stat"><b>' + (t.total_customers || 0) + '</b><span>customers</span></div>' +
-        '<div class="stat"><b>' + (t.total_replies || 0) + '</b><span>replies sent</span></div>' +
+        '<div class="stat"><b>' + (b.rating_count ? Math.round(b.rating_avg * 100) / 100 : '—') + '</b><span>chat rating' + (b.rating_count ? ' (' + b.rating_count + ')' : '') + '</span></div>' +
         '</div>' +
         '<div class="item" style="margin-top:14px" id="gochats"><div class="avatar">💬</div>' +
         '<div class="mid"><b>Recent chats</b><span>Open a conversation, read the history and reply</span></div></div>' +
@@ -474,6 +479,7 @@
             '<div class="mid"><b>Password</b><span>Change the password for the browser dashboard</span></div></div>'
           : '');
       document.getElementById('gochats').addEventListener('click', function () { switchTab('chats'); });
+      wireReportCard();
       document.getElementById('goreport').addEventListener('click', function () { switchTab('report'); });
       var gp = document.getElementById('gopass');
       if (gp) gp.addEventListener('click', openPasswordSheet);
@@ -590,6 +596,48 @@
   }
 
   // ---- Chats ----
+  // ---- Monthly report card (Pass 23, premium owners) ----
+  // The toggle (default ON) + "Send last month's report now" — the same
+  // pipeline the 1st-of-month run uses, rate-limited to once per 24 h.
+  function reportCard(b) {
+    var on = !!b.report_enabled;
+    var recently = b.report_now_at && (Date.now() - Date.parse(b.report_now_at) < 24 * 3600 * 1000);
+    return '<div class="usage" id="repcard"><div class="row"><b>Monthly report in Telegram</b>' +
+      '<button id="repoggle" class="xbtn" style="margin-left:auto">' + (on ? 'On ✓' : 'Off') + '</button></div>' +
+      '<div class="reset">Every month: a summary + your leads, messages and full chats as files.</div>' +
+      '<button class="abtn" id="repsend" style="margin-top:10px;width:100%"' + (recently ? ' disabled' : '') + '>' +
+      (recently ? 'Sent today — try again tomorrow' : 'Send last month\'s report now') + '</button>' +
+      '<div class="err" id="reperr"></div></div>';
+  }
+  function wireReportCard() {
+    var tog = document.getElementById('repoggle');
+    var send = document.getElementById('repsend');
+    if (tog) tog.addEventListener('click', function () {
+      tog.disabled = true;
+      api('/admin/api/settings/report?site_id=' + encodeURIComponent(state.siteId), {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ enabled: tog.textContent.trim().indexOf('On') !== 0 }),
+      }).then(function (r) { if (r.ok) renderHome(); else tog.disabled = false; })
+        .catch(function () { tog.disabled = false; });
+    });
+    if (send) send.addEventListener('click', function () {
+      send.disabled = true; send.textContent = 'Queued…';
+      api('/admin/api/report/send-now?site_id=' + encodeURIComponent(state.siteId), { method: 'POST' })
+        .then(function (r) {
+          if (r.ok) { send.textContent = 'Queued — it arrives in a minute'; }
+          else { send.disabled = false; send.textContent = 'Send last month\'s report now';
+            var e = document.getElementById('reperr'); if (e && r.error) e.textContent = r.error.message || 'could not queue'; }
+        })
+        .catch(function () { send.disabled = false; send.textContent = 'Send last month\'s report now'; });
+    });
+  }
+
+  function flagOf(cc) {
+    if (!cc || !/^[A-Z]{2}$/.test(cc)) return '';
+    return String.fromCodePoint.apply(null, [...cc].map(function (ch) { return 0x1f1e6 + ch.charCodeAt(0) - 65; }));
+  }
+  function s_page(v) { return (v.last_page || v.page_url || ''); }
+
   function renderChats() {
     api('/admin/api/sessions?site_id=' + encodeURIComponent(state.siteId)).then(function (b) {
       if (!b.ok) throw new Error();
@@ -615,11 +663,16 @@
     api('/admin/api/sessions/' + sid + '/messages').then(function (b) {
       if (!b.ok) throw new Error();
       var v = b.visitor || {};
+      var ctxBits = [];
+      if (v.country) ctxBits.push(flagOf(v.country));
+      if (v.device) ctxBits.push(esc(v.device));
       var head =
         '<div class="chat-head"><button id="back">‹ Back</button><div class="mid" style="flex:1;min-width:0">' +
         '<b style="font-size:14.5px">' + esc(v.display_name || 'Visitor') + '</b>' +
         '<div style="font-size:12px;color:var(--muted)">' +
-        (v.email ? '✉ ' + esc(v.email) + ' · ' : '') + (v.phone ? '☎ ' + esc(v.phone) : '') + '</div></div></div>';
+        (v.email ? '✉ ' + esc(v.email) + ' · ' : '') + (v.phone ? '☎ ' + esc(v.phone) + (ctxBits.length ? ' · ' : '') : '') +
+        (ctxBits.length ? ctxBits.join(' ') : '') +
+        '</div></div></div>';
       var msgs = (b.messages || []).map(function (m) {
         var flag = m.quota_skipped ? ' · <span style="color:#f5c46b">not notified — daily limit</span>' : '';
         return '<div class="bub ' + m.role + '">' + esc(m.text) +
@@ -777,11 +830,14 @@
           '<div class="teamcard"><h3>⭐ Premium</h3>' +
           '<ul class="feats" style="list-style:none;margin:10px 0 2px">' +
           '<li style="padding:5px 0 5px 22px;position:relative"><span style="position:absolute;left:2px;color:#4ade80">✓</span><b>Unlimited messages</b> — no daily cap on your customer chats</li>' +
-          '<li style="padding:5px 0 5px 22px;position:relative"><span style="position:absolute;left:2px;color:#4ade80">✓</span><b>Photos, files, voice notes &amp; video</b> — both directions</li>' +
+          '<li style="padding:5px 0 5px 22px;position:relative"><span style="position:absolute;left:2px;color:#4ade80">✓</span><b>Full-quality photos</b> — no daily photo guard, kept for a year</li>' +
+          '<li style="padding:5px 0 5px 22px;position:relative"><span style="position:absolute;left:2px;color:#4ade80">✓</span><b>Voice notes, files &amp; video</b> — both directions</li>' +
+          '<li style="padding:5px 0 5px 22px;position:relative"><span style="position:absolute;left:2px;color:#4ade80">✓</span><b>365-day history</b> — chats, leads and media</li>' +
+          '<li style="padding:5px 0 5px 22px;position:relative"><span style="position:absolute;left:2px;color:#4ade80">✓</span><b>Monthly report in Telegram</b> — summary + leads, messages and full chats as files</li>' +
           '<li style="padding:5px 0 5px 22px;position:relative"><span style="position:absolute;left:2px;color:#4ade80">✓</span><b>Team answering</b> — you + ' + (b.member_limit || 9) + ' members, each in their own Telegram</li>' +
           '<li style="padding:5px 0 5px 22px;position:relative"><span style="position:absolute;left:2px;color:#4ade80">✓</span><b>More businesses</b> — one Telegram account, several sites, one-tap switching</li>' +
           '</ul>' +
-          '<div class="code" style="text-align:center">Everything above is Premium</div>' +
+          '<div class="code" style="text-align:center">Free plan: 100 messages/day · text + photos · 15-day history</div>' +
           (isMember ? '' :
             '<a class="abtn" id="getpremium" style="display:block;text-align:center;text-decoration:none;margin-top:12px;background:var(--gold,#F5B84B);color:#1a1204" href="/premium/' +
             (state.userId ? '?user=' + encodeURIComponent(state.userId) : '') + '">Get Premium →</a>' +

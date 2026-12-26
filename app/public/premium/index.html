@@ -89,6 +89,18 @@
   .bkstatus.show { display: block; background: rgba(27,124,247,.09); border: 1px solid rgba(27,124,247,.35); color: #bcd9ff; }
   .bkstatus.approved { background: rgba(74,222,128,.09); border-color: rgba(74,222,128,.35); color: #b7f3cd; }
   .bkstatus.rejected { background: rgba(248,113,113,.09); border-color: rgba(248,113,113,.35); color: #ffc2c2; }
+  /* Pass 23: the Telegram report mock (pure HTML/CSS, no image assets) */
+  .rep { background: #17212B; border-radius: 14px; padding: 14px 12px 12px; }
+  .rep-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 0 4px; }
+  .rep-avatar { width: 30px; height: 30px; border-radius: 50%; background: linear-gradient(135deg, #2AABEE, #1B7CF7);
+                color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+  .rep-head b { font-size: 13.5px; display: block; }
+  .rep-head small { color: #7E93A8; font-size: 11px; }
+  .rep-bubble { background: #2B5278; color: #EAF2FE; border-radius: 12px 12px 4px 12px; padding: 12px 14px;
+                font-size: 13px; line-height: 1.55; margin-bottom: 8px; }
+  .rep-file { background: #232E3C; border: 1px solid #2F3E50; border-radius: 10px; padding: 9px 12px;
+              font-size: 12.5px; color: #BCD9FF; margin: 6px 4px 0; display: flex; justify-content: space-between; }
+  .rep-file span { color: #64748B; font-size: 11px; }
 </style>
 </head>
 <body>
@@ -96,17 +108,18 @@
   <img class="logo" src="/brand/wordmark-white.png" alt="Standby">
 
   <h1>⭐ Standby Premium</h1>
-  <p class="sub">Everything on the free plan — unlimited messages, every media kind, and your whole team on one bot.</p>
+  <p class="sub">Unlimited messages, voice notes / files / video, a 365-day history — and your month, delivered to Telegram.</p>
 
   <div class="card">
     <h3>What Premium unlocks</h3>
     <ul class="feats">
       <li><b>Unlimited messages</b> — no daily cap on your customer conversations (fair use)</li>
-      <li><b>Photos, files, voice notes &amp; video</b> — every media kind, both directions, up to 8 MB per video</li>
+      <li><b>Full-quality photos</b> — no daily photo guard, kept for a year (Free's compressed photos stay included)</li>
+      <li><b>Voice notes, files &amp; video</b> — every other media kind, both directions, up to 8 MB per video</li>
+      <li><b>365-day history</b> — chats, leads and media kept a year, then auto-deleted</li>
+      <li><b>Monthly report in Telegram</b> — summary + leads, messages and full chats as files</li>
       <li><b>Team answering</b> — owner + up to 9 members; every member gets customer messages in their own Telegram</li>
-      <li><b>Member dashboard</b> — teammates answer chats in the Mini App, replies show “via &lt;member&gt;”</li>
-      <li><b>More businesses</b> — one Telegram account can own several businesses</li>
-      <li><b>Workspace switching</b> — flip between your business and teams you joined in one tap</li>
+      <li><b>More businesses</b> — one Telegram account can own several businesses, one-tap switching</li>
     </ul>
   </div>
 
@@ -116,13 +129,38 @@
       <tr><th></th><th>Free</th><th style="color:var(--gold)">Premium</th></tr>
       <tr><td>Visitor messages / day</td><td>100</td><td class="yes">Unlimited*</td></tr>
       <tr><td>Text chat, both ways</td><td class="yes">✓</td><td class="yes">✓</td></tr>
-      <tr><td>Photos, PDF files</td><td class="no">—</td><td class="yes">✓</td></tr>
-      <tr><td>Voice notes</td><td class="no">—</td><td class="yes">✓</td></tr>
-      <tr><td>Video</td><td class="no">—</td><td class="yes">✓</td></tr>
+      <tr><td>Photos</td><td class="yes">✓ compressed</td><td class="yes">✓ full quality</td></tr>
+      <tr><td>Voice notes · files · video</td><td class="no">—</td><td class="yes">✓</td></tr>
+      <tr><td>Chat &amp; lead history</td><td>15 days</td><td class="yes">365 days</td></tr>
+      <tr><td>Photo history</td><td>7 days</td><td class="yes">365 days</td></tr>
+      <tr><td>Monthly report</td><td class="no">—</td><td class="yes">CSV + HTML</td></tr>
       <tr><td>Team answering</td><td class="no">—</td><td class="yes">✓</td></tr>
       <tr><td>Multiple businesses</td><td class="no">—</td><td class="yes">✓</td></tr>
     </table>
-    <p class="fine" style="text-align:left;margin-top:10px">*Fair use — built for real customer conversations, not bulk messaging.</p>
+    <p class="fine" style="text-align:left;margin-top:10px">*Fair use — built for real customer conversations, not bulk messaging. Your Telegram chat always keeps its own copy of every message, whatever the plan.</p>
+  </div>
+
+  <!-- Pass 23: "Your month, delivered" — a static mock of the Telegram report -->
+  <div class="card">
+    <h3>Your month, delivered</h3>
+    <p style="color:var(--muted);font-size:13.5px;margin-bottom:12px">Every month, the owner's chat gets a summary and three files. Here's exactly what it looks like:</p>
+    <div class="rep">
+      <div class="rep-head"><span class="rep-avatar">S</span><span><b>Standby</b><small>@standbyimbot</small></span></div>
+      <div class="rep-bubble">
+        📊 <b>December report</b> — Bengal Coffee Roasters<br><br>
+        💬 214 conversations<br>
+        ✉️ 1,032 visitor messages · 986 replies<br>
+        👤 96 new leads<br>
+        ⏱ First reply: median 4m 10s<br>
+        📈 Busiest day: 2026-12-14 (88 messages)<br>
+        📷 Media received: 132 photos, 21 voice notes, 9 videos<br><br>
+        Your leads, messages and full chats are attached as three files.
+      </div>
+      <div class="rep-file">📋 leads-2026-12.csv <span>38 KB</span></div>
+      <div class="rep-file">💬 messages-2026-12.csv <span>214 KB</span></div>
+      <div class="rep-file">🗂 chats-2026-12.html <span>540 KB</span></div>
+    </div>
+    <p class="fine" style="text-align:left;margin-top:10px">CSVs open in Excel / Google Sheets (Bangla text included). The HTML opens in any browser — print or Save as PDF from there. Only the owner's chat, never members.</p>
   </div>
 
   <!-- Pass 21: the manual bKash flow — send money by hand, submit the TrxID + time -->

@@ -2,11 +2,13 @@
 
 > A chat widget for any website that delivers visitor messages to the owner's
 > Telegram — visitors chat on the site, the owner answers from Telegram,
-> replies are routed back to the exact visitor by anchored reply, photos,
-> voice notes, PDF files and video flow both ways. One Cloudflare Worker on
-> the free tier. Two plans: Free (100 visitor messages/day, text only) and
-> Premium (unlimited messages under fair use, all media kinds, teams,
-> multiple businesses).
+> replies are routed back to the exact visitor by anchored reply, photos flow
+> on every plan (compressed on Free, full quality on Premium) and voice
+> notes, PDF files and video on Premium. One Cloudflare Worker on the free
+> tier. Two plans: Free (100 visitor messages/day, text + photos, 15-day
+> history, 7-day photo history) and Premium (unlimited messages under fair
+> use, 365-day history, monthly Telegram report with CSV + HTML exports,
+> teams, multiple businesses).
 
 ## Install with an AI agent
 
@@ -26,12 +28,32 @@ hashes only in D1; rotate/revoke anytime.
 
 ## Operator pages
 
-- `/` — landing, plan cards + Free-vs-Premium comparison, pricing story
+- `/` — landing, plan cards + Free-vs-Premium comparison + the honest data table
 - `/register/` — hosted signup (business name, logo, password → sb-… user ID)
 - `/install/` — "Install with AI" prompt + MCP config + manual snippet
 - `/demo/` — live demo of the widget on a fake customer site
+- `/premium/` — Premium checkout: manual bKash verification (TrxID + time),
+  compact comparison, and a mock of the monthly Telegram report
+- `/privacy/` — privacy & data: what is stored, retention windows (15/7 days
+  Free · 365 days Premium), monthly exports, what Standby never does
 - `/widget/index.html?site_key=…` — the chat panel (iframe app)
 - `/mini/` — Telegram Mini App dashboard
 - `/admin/` — owner dashboard SPA
 - `/docs/getting-started.md`, `/docs/self-hosting.md`, `/docs/api.md`,
   `/docs/troubleshooting.md`, `/docs/telegram-best-practices.md`
+
+## Visitor-facing capabilities (bootstrap)
+
+`GET /api/chat/bootstrap` returns `capabilities: { photo, voice, file,
+video, media, photoMaxBytes }` — per-kind bits (photos on every plan;
+voice/file/video Premium), `media` is the legacy any-non-photo bit, and
+`photoMaxBytes` is the compression target for the widget (1 MB Free, 2 MB
+Premium). Visitors never see plan wording anywhere.
+
+## Media & storage
+
+New media lives in a PRIVATE R2 bucket (`site/<site_id>/<yyyy>/<mm>/<id>`),
+served only via `GET /api/media/:id` (capability URL, Range supported,
+nosniff, sandboxed). Free photos are capped at 1 MB and 20/day; the 15/7-day
+Free retention (365-day Premium) is enforced by a bounded cron pruner with a
+once-per-7-days owner warning before anything is deleted.

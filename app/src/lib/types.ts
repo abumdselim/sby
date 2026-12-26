@@ -4,6 +4,7 @@
 export interface Env {
   DB: D1Database;
   CACHE: KVNamespace;
+  MEDIA_BUCKET?: R2Bucket; // Pass 23: private media store (all NEW media; KV stays a read-only legacy fallback)
   SESSION_ROOM: DurableObjectNamespace;
   IP_GUARD: DurableObjectNamespace;
   ASSETS: Fetcher;
@@ -12,7 +13,7 @@ export interface Env {
   AUTH_BOT_TOKEN: string; // deployment shared/auth bot — magic links + shared sites
   SHARED_WEBHOOK_SECRET: string; // X-Telegram-Bot-Api-Secret-Token for /api/telegram-shared-webhook
   PAYMENT_WEBHOOK_SECRET: string; // X-Payment-Secret for /api/payments/webhook (auto premium)
-  WORKER_HOST?: string; // e.g. https://try.standby.im (set in deploy)
+  WORKER_HOST?: string; // e.g. https://standby.im (set in deploy)
   PREMIUM_CHECKOUT_URL?: string; // provider checkout link the /premium/ page's Buy button opens (Pass 11)
   PREMIUM_PRICE_LABEL?: string; // free-form price line shown on /premium/, e.g. "$5 / month"
   BKASH_NUMBER?: string; // Pass 21: manual bKash receiving number shown on /premium/ ("01712345678")
@@ -29,6 +30,7 @@ export type ApiCode =
   | 'unauthorized'
   | 'quota_exceeded'
   | 'feature_unavailable' // Pass 22: premium-only media, generic wording visitor-side
+  | 'payload_too_large' // Pass 23: free photo over the 1 MB cap — 413, generic wording
   | 'member_forbidden'
   | 'internal';
 
@@ -84,6 +86,7 @@ export interface SiteConfigRow {
   position: 'bottom-left' | 'bottom-right';
   offline_hours: string | null;
   is_active: number;
+  hide_branding: number; // Pass 23: 1 = no "Supported by Standby.im" footer (premium-only, enforced at the config write)
 }
 
 export interface SessionRow {
@@ -92,6 +95,7 @@ export interface SessionRow {
   visitor_id: string;
   page_url: string | null;
   last_message_at: string | null;
+  nudged_at: string | null; // Pass 23: "still waiting" owner nudge — once per session
   created_at: string;
 }
 
@@ -103,6 +107,8 @@ export interface VisitorRow {
   last_active: string;
   email: string | null;
   phone: string | null;
+  country: string | null; // Pass 23: visitor context (request.cf.country, ISO-3166 alpha-2)
+  device: string | null; // Pass 23: coarse platform ('Android' | 'iOS' | 'Windows' | 'Mac' | 'Linux' | 'Other')
 }
 
 /** A registered hosted-service account (one business = one site). */
@@ -115,6 +121,10 @@ export interface AccountRow {
   phone: string | null;
   password_hash: string; // pbkdf2$…
   plan: 'free' | 'premium';
+  plan_changed_at: string | null; // Pass 23: set by every plan flip (downgrade grace + notices)
+  previous_plan: string | null; // Pass 23: where the last flip came from ('premium' → grace applies)
+  report_enabled: number; // Pass 23: monthly Telegram report toggle (premium, default ON)
+  report_now_at: string | null; // Pass 23: "send report now" — once per 24 h
   telegram_user_id: number | null; // set at bot auth
   telegram_chat_id: number | null;
   site_id: string;
@@ -155,11 +165,12 @@ export interface ChatMessageRow {
   telegram_message_id: number | null;
   delivery_status: 'sent' | 'delivered' | 'read';
   via_member: string | null; // team member's display name (owner replies only)
-  media_id: string | null; // KV media:<id> (photo exchange, Pass 17)
+  media_id: string | null; // media id (R2 object since Pass 23, legacy KV before)
   media_w: number | null;
   media_h: number | null;
-  media_kind: 'photo' | 'voice' | 'file' | null; // Pass 19; NULL = photo (Pass 17 rows)
+  media_kind: 'photo' | 'voice' | 'file' | 'video' | null; // Pass 19/22; NULL = photo (Pass 17 rows)
   media_name: string | null; // display name for the file kind
+  quota_skipped: number; // Pass 22: stored over the daily limit, not notified
   created_at: string;
 }
 

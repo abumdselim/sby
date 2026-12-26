@@ -92,12 +92,19 @@ cookie (HttpOnly, 30 days) when no session exists yet — the session row is
 created lazily on first send.
 ```json
 { "ok": true, "greeting": "Hi!", "color": "#1B7CF7", "position": "bottom-right",
-  "offline": false, "capabilities": { "media": true }, "session_id": "…", "visitor_name": null, "history": [] }
+  "offline": false,
+  "capabilities": { "photo": true, "voice": false, "file": false, "video": false, "media": false, "photoMaxBytes": 1000000 },
+  "hide_branding": false,
+  "session_id": "…", "visitor_name": null, "history": [] }
 ```
-`capabilities.media` is the site plan's media gate (Pass 22: premium → true,
-free → false). It is the ONLY thing the plan tells the visitor — the widget
-renders 📎/🎙 only when it is true, and nothing about limits or plans ever
-appears visitor-facing.
+`capabilities` is per-kind since Pass 23: `photo` is true on EVERY plan;
+`voice`/`file`/`video` are premium-only. `media` is the Pass 22 legacy bit
+— it means "any non-photo kind allowed", so a Pass 22 widget cached in a
+visitor's page keeps behaving (photo:false ⇒ old widgets simply show no
+media buttons on Free). `photoMaxBytes` is the widget's client-side
+compression target (1 MB Free, 2 MB Premium). `hide_branding` removes the
+"Supported by" footer (premium-only, enforced at the config write). Nothing
+about limits or plans ever appears visitor-facing — capability bits only.
 
 ### `POST /api/chat`
 Send a visitor message. Idempotent by `client_message_id`; optional `name`/`email`/`phone` lead details are stored on the visitor row (same id → same row, no duplicate).
@@ -106,20 +113,40 @@ Send a visitor message. Idempotent by `client_message_id`; optional `name`/`emai
   "name": "optional", "text": "hello", "page_url": "https://…" }
 ```
 - `website` is a **honeypot** — any value → `{ok:true, delivered:false, silent:true}`, nothing stored.
-- A `media_id` on a **free** site → `403` `error.code = "feature_unavailable"` (generic on purpose — the visitor is the business's customer, not our buyer). Same for the upload below.
+- A `media_id` whose kind is **not allowed on the plan** (voice/file/video on free) → `403` `error.code = "feature_unavailable"` (generic on purpose — the visitor is the business's customer, not our buyer). Photos are allowed on every plan (Pass 23). Same gate as the upload below.
+- Visitor context (country + device) is captured from the request itself (Cloudflare's `cf.country` + the UA) and shown in the dashboard/Mini App — part of the message card line, never a lookup service.
 - Success: `{ "ok": true, "message_id": "…", "created_at": "…", "delivered": true, "session_id": "…" }`
   (`delivered:false` = notification queued in the outbox, still durable).
 - Daily visitor-message limit exhausted (Pass 22: free 100/day, premium
   fair-use 2,000/day, operator override via `owner_quotas`): `200` with
   `soft_fail: true` — stored + flagged `quota_skipped`, never lost, never
-  notified; the owner gets one Telegram notice per site per UTC day.
+  notified; the owner gets one Telegram notice per site per UTC day. Photos
+  count as one visitor message each (Pass 23).
 - Rate limits → `429`, `error.code = "rate_limited"`, plus `retryAfterMs`.
 
+### `POST /api/chat/rate`
+Visitor chat rating (Pass 23, free on every plan): `{ "site_key": "KEY",
+"rating": 1 | -1 }` with the signed session cookie. One row per session
+(`INSERT OR REPLACE` — the visitor may re-rate). The aggregate (average +
+count) feeds the dashboard report.
+
 ### `POST /api/chat/media?site_key=KEY&kind=photo|voice|file|video`
-Upload raw media bytes with the signed session cookie. **Premium only**
-(Pass 22): a free site gets `403 {"error":{"code":"feature_unavailable"}}`
-BEFORE any KV write or D1 row. Caps per kind: ≤2 MB (photo/voice/file),
-**≤8 MB (video)**. The `kind` decides the magic-byte sniff — kind and bytes
+Upload raw media bytes with the signed session cookie. **Per-kind plan gate
+(Pass 23)**: `photo` works on every plan; `voice`/`file`/`video` on a free
+site get `403 {"error":{"code":"feature_unavailable"}}` BEFORE any write.
+Bytes land in **R2** (private bucket, `site/<site_id>/<yyyy>/<mm>/<id>`, no
+plan in the key) with a `media_assets` D1 ledger row + the per-site byte
+counter — zero KV writes (Pass 23).
+
+Caps per kind: photo **≤2 MB premium / ≤1 MB free** (`413`
+`payload_too_large` on a free overflow — generic wording), voice/file ≤2 MB,
+**video ≤8 MB**. Free photos also have a daily guard: **20 photos per site
+per UTC day** (counted with one D1 query over the ledger rows, never a
+counter write) — over the cap the visitor gets a generic `429` ("describe it
+in text") and the owner gets ONE notice per day (`quota_notices`
+`photo_limit`).
+
+The `kind` decides the magic-byte sniff — kind and bytes
 must match or it's a `400`:
 - `photo` (default — back-compat for cached Pass 17 widgets): JPEG / PNG / WebP. The widget pre-resizes to ≤1280px JPEG; `w`/`h` params are layout hints.
 - `voice`: OggS (Firefox's OGG/Opus, every Telegram voice note), EBML/WebM (Chrome, Edge, Android), MP3, WAV, M4A/ftyp (Safari). `dur` = recorded seconds (player hint).
@@ -133,9 +160,12 @@ Rate limits: media-specific windows in the same DOs (10/min + 30/day per session
 ### `GET /api/media/:id`
 Capability-URL serve (unguessable 32-hex id): immutable + edge-cached,
 `nosniff`, sandbox CSP, content-type from the stored sniff; PDFs serve
-`inline` so they open in the browser's viewer. 90-day TTL. No plan check on
-purpose: media stored while premium stays viewable after a downgrade — only
-NEW sends pause.
+`inline`; **Range requests → `206`** (video/audio seeking). The
+`media_assets` D1 row is the gate (Pass 23): a pruned row → `404` even if
+the R2 object lingers; legacy Pass 17–22 KV media (no row) still serves
+until its 90-day TTL. Retention follows the plan: 15/7 days Free, 365 days
+Premium, enforced by the cron pruner (a once-per-7-days owner warning fires
+before anything is deleted).
 
 ### `GET /api/chat/poll?site_key=KEY&after=ISO`
 Messages for the signed session after a cursor (max 25). The widget calls
@@ -192,14 +222,16 @@ reports `signed_in: false` (the Mini App shows the gate again).
 | `POST /admin/api/login` `{handle}` | sends magic link (3/10 min per network) |
 | `POST /api/mini/login` `{user_id, password}` | Mini App password sign-in → owner session |
 | `POST /api/mini/initdata` `{init_data}` | Telegram-signed Mini App login → owner or member session |
-| `GET /admin/api/report?site_id=&days=14` | daily rollup + live totals (chats, messages, replies, customers, today) + Pass 22 usage fields: `plan`, `daily_limit` (null on premium → "Unlimited"), `daily_reset: "00:00 UTC"` — `totals.messages_today` counts VISITOR messages only (it feeds the usage meter; owner replies never count) |
+| `GET /admin/api/report?site_id=&days=14` | daily rollup + live totals (chats, messages, replies, customers, today) + Pass 22 usage fields: `plan`, `daily_limit` (null on premium → "Unlimited"), `daily_reset: "00:00 UTC"` — `totals.messages_today` counts VISITOR messages only (it feeds the usage meter; owner replies never count). Pass 23 adds: `retention_days` / `photo_retention_days` (grace-aware — "History kept: 15 days (photos 7 days)"), `monthly_report` + `report_enabled` + `report_now_at`, `storage_bytes` (this site's media bytes), `rating_avg` + `rating_count` |
+| `POST /admin/api/settings/report?site_id=` `{enabled}` | the "Monthly report in Telegram" toggle (owner-only). ON requires premium (`403 feature_unavailable` otherwise); OFF is always allowed |
+| `POST /admin/api/report/send-now?site_id=` | "Send last month's report now" (owner-only, premium-only, once per 24 h → `429` with the retry time). Resets/re-queues the `report_jobs` row for the previous month — the same pipeline as the monthly run |
 | `GET /admin/auth?token=…` | consumes link, sets cookie, redirects |
 | `GET /admin/api/session` / `POST /admin/api/logout` | who am I (role, site scope) / sign out |
 | `POST /admin/api/sites` `{domain, token?}` | create site (empty token = shared bot) |
 | `POST /admin/api/sites/:id/verify-webhook` | register per-site webhook + mint start link |
 | `GET /admin/api/wizard/:id/status` | claim polling for the wizard |
 | `GET /admin/api/sites` | list sites (redacted token previews only) |
-| `PATCH /admin/api/sites/:id/config` | greeting/color/position/offline/domain/active |
+| `PATCH /admin/api/sites/:id/config` | greeting/color/position/offline/domain/active — Pass 23: `hide_branding` (boolean) is accepted only for premium sites; a free config write can never remove the footer |
 | `PATCH /admin/api/sites/:id/toggle` | pause / resume |
 | `POST /admin/api/sites/:id/reset-connection` | rotate webhook secret + re-register |
 | `DELETE /admin/api/sites/:id` | remove webhook, cascade all data |

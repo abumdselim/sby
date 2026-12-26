@@ -15,8 +15,9 @@ import { sendOwnerNotification, sendOwnerMediaNotification, callBotApi, type Own
 import { checkLimits, SESSION_LIMITS, IP_LIMITS, NEW_SESSION_COOLDOWN, MEDIA_SESSION_LIMITS, MEDIA_IP_LIMITS } from '../lib/ratelimit';
 import type { RoomApi, RateLimiter } from '../lib/ratelimit';
 import { enqueueOutbox, enqueueOutboxStmt } from '../lib/outbox';
-import { MEDIA_ID_RE, MEDIA_MAX_BYTES, maxBytesForKind, mediaKey, sniffForKind, clampDim, clampDur, putMedia, sanitizeMediaName, kindFromMeta, type MediaMeta, type MediaKind } from '../lib/media';
-import { planForSite, dailyLimitFor, warnThreshold, FREE_DAILY_MESSAGES } from '../lib/plan';
+import { MEDIA_ID_RE, MEDIA_MAX_BYTES, maxBytesForKind, sniffForKind, clampDim, clampDur, sanitizeMediaName, type MediaMeta, type MediaKind } from '../lib/media';
+import { putMediaObject, getMediaObject, getMediaObjectRange, checkStorageBudget } from '../lib/mediaStore';
+import { planForSite, featuresForSite, dailyLimitFor, warnThreshold, FREE_DAILY_MESSAGES, FREE_DAILY_PHOTOS, FREE_PHOTO_MAX_BYTES } from '../lib/plan';
 import { tokenFor } from './telegramWebhook';
 
 const HISTORY_CAP = 25;
@@ -32,7 +33,20 @@ interface ChatPostBody {
   email?: string; // optional lead details (shown in dashboard/Mini App)
   phone?: string;
   website?: string; // honeypot — any value = bot
-  media_id?: string; // media exchange: uploaded via POST /api/chat/media (photo/voice/file)
+  media_id?: string; // media exchange: uploaded via POST /api/chat/media (photo/voice/file/video)
+  rating?: number; // Pass 23: visitor chat rating (±1) — own endpoint, never rides a message
+}
+
+/** The media_assets kind for an id (PK lookup), or null when unknown —
+ *  legacy Pass 17–22 media has no ledger row; its KV metadata still tells
+ *  the kind to the store path. Used to gate the SEND by kind. */
+async function mediaKindFor(env: Env, mediaId: string): Promise<MediaKind | null> {
+  const row = await env.DB.prepare(`SELECT kind FROM media_assets WHERE id = ?`)
+    .bind(mediaId)
+    .first<{ kind: MediaKind }>();
+  if (row) return row.kind;
+  const meta = await env.CACHE.getWithMetadata<MediaMeta>(`media:${mediaId}`);
+  return meta.metadata?.k ?? (meta.value !== null ? 'photo' : null); // Pass 17 rows without kind = photo
 }
 
 // ---- bootstrap ----
@@ -45,9 +59,22 @@ export async function handleBootstrap(request: Request, env: Env): Promise<Respo
   const cfg = await lookupConfig(env, site.id);
   const offline = isOfflineNow(cfg);
 
-  // Plan capability (Pass 22): media buttons exist only on premium sites.
-  // Nothing else about the plan reaches the visitor — no limit, no wording.
-  const media = (await planForSite(env, site.id)) === 'premium';
+  // Plan capabilities (Pass 23, per kind): photos are FREE now; voice, files
+  // and video stay Premium. `media` is the Pass 22 back-compat bit — old
+  // cached widgets key their buttons off it, so it means "any non-photo kind
+  // allowed" and stays false on Free (an old widget keeps its Pass 22
+  // behavior instead of flashing buttons that 403). Visitors still never
+  // see plan wording — these are capability bits, not labels.
+  const features = await featuresForSite(env, site.id);
+  const media = features.voice || features.file || features.video;
+  const capabilities: Record<string, unknown> = {
+    photo: features.photo,
+    voice: features.voice,
+    file: features.file,
+    video: features.video,
+    media,
+  };
+  if (features.photo) capabilities.photoMaxBytes = media ? MEDIA_MAX_BYTES : FREE_PHOTO_MAX_BYTES;
 
   // Session restored from a signed cookie set HERE — never from a client-sent
   // session id, so sessions can't be hijacked by guessing.
@@ -79,7 +106,8 @@ export async function handleBootstrap(request: Request, env: Env): Promise<Respo
     color: cfg.accent_color,
     position: cfg.position,
     offline,
-    capabilities: { media },
+    capabilities,
+    hide_branding: !!cfg.hide_branding, // premium-only footer removal (enforced at the config write)
     session_id: sessionId ?? null,
     visitor_name: visitorName,
     history: history.map(serializeMessage),
@@ -110,13 +138,17 @@ export async function handleChatPost(request: Request, env: Env): Promise<Respon
   if (!site || !site.is_active) throw new ApiError(404, 'invalid_site_key', 'unknown site');
   const cfg = await lookupConfig(env, site.id);
 
-  // Media is Premium-only (Pass 22): a media_id on a free site is rejected
-  // BEFORE any write, with a generic error — the visitor is the business's
-  // customer, never our buyer, so the words carry no plan wording. A cached
-  // old widget that still shows the buttons simply fails the upload; text
-  // keeps working.
-  if (body.media_id && (await planForSite(env, site.id)) !== 'premium') {
-    throw new ApiError(403, 'feature_unavailable', 'feature unavailable');
+  // Media capability by KIND (Pass 23 — photos are Free): the uploaded
+  // media's own kind decides, so a free site carries photos while voice,
+  // files and video are still rejected BEFORE any write, with a generic
+  // error — the visitor is the business's customer, never our buyer.
+  if (body.media_id) {
+    const kind = await mediaKindFor(env, body.media_id);
+    if (kind) {
+      const f = await featuresForSite(env, site.id);
+      const allowed = kind === 'photo' ? f.photo : kind === 'voice' ? f.voice : kind === 'file' ? f.file : f.video;
+      if (!allowed) throw new ApiError(403, 'feature_unavailable', 'feature unavailable');
+    }
   }
 
   // Text hygiene (schema/length layer). A photo may travel without a
@@ -193,7 +225,7 @@ export async function handleChatPost(request: Request, env: Env): Promise<Respon
     // flagged quota_skipped so the dashboards show "not notified — daily
     // limit"; the visitor still gets a normal 200. The owner gets exactly
     // ONE notice per site per UTC day (dedupe: quota_notices, never KV).
-    await insertVisitorMessage(env, site, cfg, { sessionId, text, clientMessageId: body.client_message_id ?? null, name: body.name ?? null, email, phone, pageUrl: body.page_url ?? null, mediaId: body.media_id ?? null, notify: false, quotaSkipped: true });
+    await insertVisitorMessage(env, site, cfg, { sessionId, text, clientMessageId: body.client_message_id ?? null, name: body.name ?? null, email, phone, pageUrl: body.page_url ?? null, mediaId: body.media_id ?? null, notify: false, quotaSkipped: true, country: visitorCountry(request), device: deviceFromUA(request) });
     await quotaNotice(env, site, plan, limit, day, 'limit');
     return jsonOk({ delivered: false, soft_fail: true });
   }
@@ -208,6 +240,8 @@ export async function handleChatPost(request: Request, env: Env): Promise<Respon
     pageUrl: body.page_url ?? null,
     mediaId: body.media_id ?? null,
     notify: true,
+    country: visitorCountry(request),
+    device: deviceFromUA(request),
   });
 
   // One-time 80% warning on the Free plan (message 80 of 100): fires when
@@ -242,6 +276,8 @@ interface InsertArgs {
   mediaId: string | null; // media message (photo / voice / file / video)
   notify: boolean;
   quotaSkipped?: boolean; // stored over the daily limit — flagged, never lost
+  country?: string | null; // Pass 23: visitor context (cf.country)
+  device?: string | null; // Pass 23: coarse platform from the UA
 }
 
 interface LoadedMedia {
@@ -254,20 +290,18 @@ interface LoadedMedia {
   dur: number | null;
 }
 
-/** Media bytes for a media_id, from KV. null → degrade to the text card.
- *  The row's kind/name come from the KV metadata written at upload time. */
+/** Media bytes for a media_id, through the MediaStore (R2 first, legacy KV
+ *  fallback). null → degrade to the text card. The ledger row's kind/name
+ *  are authoritative; legacy KV metadata fills the same role. */
 async function loadMedia(env: Env, mediaId: string | null): Promise<LoadedMedia | null> {
   if (!mediaId || !MEDIA_ID_RE.test(mediaId)) return null;
-  const got = await env.CACHE.getWithMetadata<MediaMeta>(mediaKey(mediaId), 'arrayBuffer');
-  if (!got.value || !got.metadata) return null;
-  const bytes = new Uint8Array(got.value);
-  const meta = got.metadata;
-  const kind = kindFromMeta(meta);
+  const got = await getMediaObject(env, mediaId);
+  if (!got) return null;
   // Re-sniff the bytes with the STORED kind — never trust stored bytes over
   // the same allowlist the upload path enforced.
-  const mime = sniffForKind(bytes, kind);
+  const mime = sniffForKind(got.bytes, got.kind);
   if (!mime) return null;
-  return { bytes, mime, w: meta.w ?? 0, h: meta.h ?? 0, kind, name: meta.n ?? null, dur: meta.d ?? null };
+  return { bytes: got.bytes, mime, w: got.w, h: got.h, kind: got.kind, name: got.name, dur: got.dur };
 }
 
 /** Commit point: the visitor message is durable in D1 BEFORE Telegram is
@@ -283,7 +317,7 @@ export async function insertVisitorMessage(
   const visitorId = newId();
   const messageId = newId();
 
-  // Media bytes ride KV (one read; a miss degrades to the text card).
+  // Media bytes ride the MediaStore (R2; a miss degrades to the text card).
   const media = await loadMedia(env, args.mediaId);
 
   // Ensure visitor + session rows exist (idempotent re-send path).
@@ -295,9 +329,9 @@ export async function insertVisitorMessage(
   if (!sess) {
     stmts.push(
       env.DB.prepare(
-        `INSERT INTO visitors (id, site_id, display_name, email, phone, first_seen, last_active)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      ).bind(visitorId, site.id, args.name, args.email, args.phone, now, now),
+        `INSERT INTO visitors (id, site_id, display_name, email, phone, country, device, first_seen, last_active)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(visitorId, site.id, args.name, args.email, args.phone, args.country ?? null, args.device ?? null, now, now),
       env.DB.prepare(
         `INSERT INTO sessions (id, site_id, visitor_id, page_url, last_message_at, created_at)
          VALUES (?, ?, ?, ?, ?, ?)`,
@@ -467,18 +501,24 @@ function serializeMessage(m: ChatMessageRow): Record<string, unknown> {
   };
 }
 
-// ---- media upload + serve (Pass 17 photos, Pass 19 voice + files, Pass 22 video) ----
+// ---- media upload + serve (Pass 17 photos, Pass 19 voice + files, Pass 22
+// video, Pass 23 photos on Free + R2) ----
 // POST /api/chat/media?site_key=…&kind=photo|voice|file|video&w=…&h=…&name=…&dur=…
-//   body = RAW bytes (≤2 MB; video ≤8 MB). kind defaults to photo — a Pass 17
-//   widget still cached in a visitor's page keeps working unchanged.
-//   photo → sniff JPEG/PNG/WebP (widget pre-resizes to ≤1280px JPEG)
+//   body = RAW bytes (photo: ≤2 MB premium / ≤1 MB free; video ≤8 MB; others
+//   ≤2 MB). kind defaults to photo — a Pass 17 widget still cached in a
+//   visitor's page keeps working unchanged.
+//   photo → sniff JPEG/PNG/WebP (widget pre-resizes to ≤1600px, ≤1 MB on Free)
 //   voice → sniff OggS/EBML/MP3/WAV/ftyp (MediaRecorder output)
 //   file  → sniff %PDF- … the one document kind
 //   video → sniff MP4/MOV (ftyp video brands) / WebM with a video track
-// PREMIUM ONLY (Pass 22): a free site is rejected with a generic 403 BEFORE
-// any KV write or D1 row — the visitor never sees plan wording.
-// Raw body keeps the handler tiny. Auth = the signed session cookie
-// (bootstrap sets it), rate limits live in the same DOs as text messages.
+// PER-KIND PLAN GATE (Pass 23): photos work on every plan; voice, files and
+// video are rejected on a free site with a generic 403 BEFORE any write —
+// the visitor never sees plan wording. Free photos have their own guard
+// rails: 1 MB (the widget compresses client-side; the server 413s the rest)
+// and FREE_DAILY_PHOTOS per site per UTC day (abuse + storage guard —
+// counted with one D1 query on the media_assets rows, never a counter
+// write). Bytes land in R2 via the MediaStore; the serve path checks the
+// D1 ledger row so a pruned photo 404s even if the object lingers.
 export async function handleMediaUpload(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const siteKey = url.searchParams.get('site_key') ?? '';
@@ -488,10 +528,16 @@ export async function handleMediaUpload(request: Request, env: Env): Promise<Res
   const sessionId = await readSessionCookie(request, site.id, env);
   if (!sessionId) throw new ApiError(401, 'unauthorized', 'no session');
 
-  // Media is Premium-only: gate BEFORE any KV/D1 write and before the DO
-  // limits. Generic error, no plan wording — the visitor is the business's
-  // customer, not our buyer.
-  if ((await planForSite(env, site.id)) !== 'premium') {
+  const plan = await planForSite(env, site.id);
+  const premium = plan === 'premium';
+
+  const kindParam = url.searchParams.get('kind') ?? 'photo';
+  const kind: MediaKind =
+    kindParam === 'voice' ? 'voice' : kindParam === 'file' ? 'file' : kindParam === 'video' ? 'video' : 'photo';
+
+  // Non-photo kinds stay Premium (Pass 22 rule): gate BEFORE any write and
+  // before the DO limits. Generic error, no plan wording.
+  if (!premium && kind !== 'photo') {
     throw new ApiError(403, 'feature_unavailable', 'feature unavailable');
   }
 
@@ -503,14 +549,16 @@ export async function handleMediaUpload(request: Request, env: Env): Promise<Res
   const ipRes = await checkLimits(guard, 'media', MEDIA_IP_LIMITS);
   if (!ipRes.allowed) throw new ApiError(429, 'rate_limited', 'Too many attachments from your network', ipRes.retryAfterMs);
 
-  const kindParam = url.searchParams.get('kind') ?? 'photo';
-  const kind: MediaKind =
-    kindParam === 'voice' ? 'voice' : kindParam === 'file' ? 'file' : kindParam === 'video' ? 'video' : 'photo';
-
   const bytes = new Uint8Array(await request.arrayBuffer());
   if (!bytes.length) throw new ApiError(400, 'bad_request', 'empty body');
-  const cap = maxBytesForKind(kind);
+  const cap = premium ? maxBytesForKind(kind) : kind === 'photo' ? FREE_PHOTO_MAX_BYTES : maxBytesForKind(kind);
   if (bytes.length > cap) {
+    // Free photo over 1 MB: a 413 with a GENERIC message (the widget
+    // compresses client-side, so this only fires for an old cached widget).
+    // Premium keeps its Pass 22 wording and 400.
+    if (!premium && kind === 'photo') {
+      throw new ApiError(413, 'payload_too_large', "This photo is too large to send right now — please try a smaller one or describe it in text");
+    }
     throw new ApiError(400, 'bad_request', `attachment too large (max ${Math.round(cap / (1024 * 1024))} MB)`);
   }
   const mime = sniffForKind(bytes, kind);
@@ -523,32 +571,129 @@ export async function handleMediaUpload(request: Request, env: Env): Promise<Res
     throw new ApiError(400, 'bad_request', hint);
   }
 
+  // Free photo daily guard (Pass 23): FREE_DAILY_PHOTOS per site per UTC
+  // day, counted with ONE D1 query over the media_assets rows that already
+  // exist (never a counter write). Over the cap the visitor gets a generic,
+  // plan-free refusal and the owner gets ONE notice per day (quota_notices
+  // dedupe — the write happens only on the rejected upload).
+  if (!premium && kind === 'photo') {
+    const day = nowIso().slice(0, 10);
+    const usedPhotos = await env.DB.prepare(
+      `SELECT COUNT(*) AS c FROM media_assets WHERE site_id = ? AND kind = 'photo' AND created_at >= ?`,
+    )
+      .bind(site.id, `${day}T00:00:00`)
+      .first<{ c: number }>();
+    if ((usedPhotos?.c ?? 0) >= FREE_DAILY_PHOTOS) {
+      await photoLimitNotice(env, site);
+      throw new ApiError(429, 'rate_limited', "Photo couldn't be sent right now — please describe it in text");
+    }
+  }
+
+  // Storage budget (Pass 23, soft): at 100% only VIDEO is refused, with a
+  // generic temporary error — photos and every other kind keep working.
+  if (kind === 'video') {
+    const { total, budget, level } = await checkStorageBudget(env);
+    if (level === '100' && total >= budget) {
+      throw new ApiError(503, 'rate_limited', "Video couldn't be sent right now — please try again later or describe it in text");
+    }
+  }
+
   const w = clampDim(Number(url.searchParams.get('w')));
   const h = clampDim(Number(url.searchParams.get('h')));
   const name = sanitizeMediaName(url.searchParams.get('name'));
   const dur = clampDur(Number(url.searchParams.get('dur')));
-  const id = await putMedia(env, bytes, mime, w, h, { kind, name, dur });
-  console.log(JSON.stringify({ route: 'media_upload', site_id: site.id, ms: 0, status: 200, kind }));
-  return jsonOk({ media_id: id, kind, w, h, name: kind === 'file' ? name : null, dur: kind === 'voice' ? dur : null });
+  const ref = await putMediaObject(env, site.id, bytes, mime, { kind, w, h, name, dur });
+  console.log(JSON.stringify({ route: 'media_upload', site_id: site.id, ms: 0, status: 200, kind, storage: ref.storage }));
+  return jsonOk({ media_id: ref.id, kind, w, h, name: kind === 'file' ? name : null, dur: kind === 'voice' ? dur : null });
+}
+
+/** The once-per-site-per-day owner notice when a visitor's photo hits the
+ *  Free daily guard. Deduped through the SAME quota_notices table the Pass
+ *  22 notices use (kind 'photo_limit') — never KV, and the D1 write happens
+ *  only on the rejected upload. */
+async function photoLimitNotice(env: Env, site: SiteRow): Promise<void> {
+  if (site.owner_chat_id === null) return;
+  const day = nowIso().slice(0, 10);
+  const seen = await env.DB.prepare(
+    `INSERT OR IGNORE INTO quota_notices (site_id, day, kind) VALUES (?, ?, 'photo_limit')`,
+  )
+    .bind(site.id, day)
+    .run();
+  if ((seen.meta?.changes ?? 0) === 0) return; // already notified today
+
+  const token = site.is_shared ? env.AUTH_BOT_TOKEN : await tokenFor(env, site);
+  if (!token) return;
+  const host = env.WORKER_HOST ?? 'https://standby.im';
+  const acct = await env.DB.prepare(`SELECT user_id FROM accounts WHERE site_id = ?`)
+    .bind(site.id)
+    .first<{ user_id: string }>();
+  const upgrade = acct ? `${host}/premium/?user=${encodeURIComponent(acct.user_id)}` : `${host}/premium/`;
+  await callBotApi('sendMessage', token, {
+    chat_id: site.owner_chat_id,
+    text:
+      `A visitor hit today's photo guard on the Free plan (20 photos per day per business). ` +
+      `Text messages keep working as usual. ` +
+      `Premium removes the photo guard and keeps full-quality photos for a year → ${upgrade}`,
+    disable_web_page_preview: true,
+  });
 }
 
 // GET /api/media/:id — capability-URL access (unguessable 32-hex id), served
 // immutable so repeat views are answered by Cloudflare's edge cache and cost
-// zero KV reads. Content-type comes from the stored magic-byte sniff.
+// zero KV reads. The media_assets D1 row is the gate (Pass 23): a row the
+// pruner deleted → 404 even if the R2 object lingers; legacy Pass 17–22 KV
+// media has no row and still serves until its TTL expires it. Content-type
+// comes from the sniff at store time; Range requests get 206 (needed for
+// <video>/<audio> seeking) and every response is nosniff + sandboxed.
 export async function handleMediaGet(request: Request, env: Env, id: string): Promise<Response> {
   if (!MEDIA_ID_RE.test(id)) throw new ApiError(404, 'not_found', 'no media');
-  const got = await env.CACHE.getWithMetadata<MediaMeta>(mediaKey(id), 'arrayBuffer');
-  if (!got.value) throw new ApiError(404, 'not_found', 'no media');
-  const meta = got.metadata;
-  const mime = meta?.t ?? 'application/octet-stream';
+
+  const rangeHeader = request.headers.get('range');
+  if (rangeHeader) {
+    const m = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+    if (m && (m[1] !== '' || m[2] !== '')) {
+      const start = m[1] === '' ? NaN : Number(m[1]);
+      const end = m[2] === '' ? undefined : Number(m[2]);
+      if (m[1] === '' && end !== undefined) {
+        // suffix range: last N bytes
+        const got = await getMediaObjectRange(env, id, -end);
+        if (!got) throw new ApiError(404, 'not_found', 'no media');
+        return mediaResponse(got.ref, got.bytes, {
+          status: 206,
+          contentRange: `bytes ${got.size - got.bytes.byteLength}-${got.size - 1}/${got.size}`,
+        });
+      }
+      if (Number.isFinite(start)) {
+        const got = await getMediaObjectRange(env, id, start, end);
+        if (!got || start >= got.size) throw new ApiError(416, 'bad_request', 'range not satisfiable');
+        return mediaResponse(got.ref, got.bytes, {
+          status: 206,
+          contentRange: `bytes ${start}-${start + got.bytes.byteLength - 1}/${got.size}`,
+        });
+      }
+    }
+  }
+
+  const got = await getMediaObject(env, id);
+  if (!got) throw new ApiError(404, 'not_found', 'no media');
+  return mediaResponse(got, got.bytes, { status: 200 });
+}
+
+function mediaResponse(
+  ref: { mime: string; name: string | null },
+  body: Uint8Array,
+  opts: { status: number; contentRange?: string },
+): Response {
   const headers: Record<string, string> = {
-    'content-type': mime,
+    'content-type': ref.mime,
     'cache-control': 'public, max-age=31536000, immutable',
     'x-content-type-options': 'nosniff',
     'content-security-policy': "default-src 'none'; sandbox",
   };
-  if (mime === 'application/pdf') headers['content-disposition'] = 'inline'; // PDFs open in a viewer; audio plays in place
-  return new Response(got.value, { headers });
+  if (opts.contentRange) headers['content-range'] = opts.contentRange;
+  if (opts.status === 200 && ref.mime === 'application/pdf') headers['content-disposition'] = 'inline'; // PDFs open in a viewer; audio/video play in place
+  if (opts.status === 200 && (ref.mime.startsWith('audio/') || ref.mime.startsWith('video/'))) headers['accept-ranges'] = 'bytes';
+  return new Response(body, { status: opts.status, headers });
 }
 
 export async function lookupSite(env: Env, siteKey: string): Promise<SiteRow | null> {
@@ -567,6 +712,7 @@ export async function lookupConfig(env: Env, siteId: string): Promise<SiteConfig
     position: 'bottom-right',
     offline_hours: null,
     is_active: 1,
+    hide_branding: 0,
   };
 }
 
@@ -608,7 +754,7 @@ async function quotaNotice(
 
   const token = site.is_shared ? env.AUTH_BOT_TOKEN : await tokenFor(env, site);
   if (!token) return;
-  const host = env.WORKER_HOST ?? 'https://try.standby.im';
+  const host = env.WORKER_HOST ?? 'https://standby.im';
   const acct = await env.DB.prepare(`SELECT user_id FROM accounts WHERE site_id = ?`)
     .bind(site.id)
     .first<{ user_id: string }>();
@@ -637,6 +783,64 @@ async function quotaNotice(
   // A plain sendMessage, not the notification card: there is no visitor
   // message to reply under — the ↩ anchor line would be a lie here.
   await callBotApi('sendMessage', token, { chat_id: site.owner_chat_id, text, disable_web_page_preview: true });
+}
+
+// ---- visitor context (Pass 23) ----
+// Coarse, honest context: the ISO country code Cloudflare puts on every
+// request (request.cf.country — no lookup service, no new dependency) and a
+// coarse platform word from the UA. Surfaced on the visitor row, the Mini
+// App chat header and the owner notification cards. Never rendered as a
+// fake flag for unknown codes (null → the line is simply omitted).
+
+export function visitorCountry(request: Request): string | null {
+  const cf = (request as Request & { cf?: { country?: unknown } }).cf;
+  const c = cf?.country;
+  return typeof c === 'string' && /^[A-Z]{2}$/.test(c) && c !== 'XX' && c !== 'T1' ? c : null;
+}
+
+export function deviceFromUA(request: Request): string | null {
+  const ua = request.headers.get('user-agent');
+  if (!ua) return null;
+  if (/iPhone|iPad|iPod/i.test(ua)) return 'iOS';
+  if (/Android/i.test(ua)) return 'Android';
+  if (/Windows/i.test(ua)) return 'Windows';
+  if (/Mac OS X|Macintosh/i.test(ua)) return 'Mac';
+  if (/Linux/i.test(ua)) return 'Linux';
+  return 'Other';
+}
+
+/** Country-code → emoji flag (regional indicator symbols). Null for
+ *  non-letter codes so unknown values render nothing. */
+export function countryFlag(cc: string | null | undefined): string {
+  if (!cc || !/^[A-Z]{2}$/.test(cc)) return '';
+  return String.fromCodePoint(...[...cc].map((ch) => 0x1f1e6 + ch.charCodeAt(0) - 65));
+}
+
+// ---- visitor chat rating (Pass 23) ----
+// POST /api/chat/rate  { site_key, rating: 1 | -1 }
+// One row per session (INSERT OR REPLACE — the visitor may re-rate). Free on
+// every plan; the aggregate feeds the Mini App report (avg + count). The
+// session cookie is the authority — no session, no rating.
+export async function handleChatRate(request: Request, env: Env): Promise<Response> {
+  const body = (await request.json().catch(() => null)) as { site_key?: string; rating?: number } | null;
+  if (!body?.site_key || (body.rating !== 1 && body.rating !== -1)) {
+    throw new ApiError(400, 'bad_request', 'site_key and rating required');
+  }
+  const site = await lookupSite(env, body.site_key);
+  if (!site || !site.is_active) throw new ApiError(404, 'invalid_site_key', 'unknown site');
+  const sessionId = await readSessionCookie(request, site.id, env);
+  if (!sessionId) throw new ApiError(401, 'unauthorized', 'no session');
+  const sess = await env.DB.prepare(`SELECT id FROM sessions WHERE id = ? AND site_id = ?`)
+    .bind(sessionId, site.id)
+    .first<{ id: string }>();
+  if (!sess) throw new ApiError(404, 'not_found', 'no session');
+  await env.DB.prepare(
+    `INSERT INTO chat_ratings (session_id, site_id, rating, created_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(session_id) DO UPDATE SET rating = excluded.rating, created_at = excluded.created_at`,
+  )
+    .bind(sessionId, site.id, body.rating, nowIso())
+    .run();
+  return jsonOk({ rated: true });
 }
 
 // ---- session cookie (HMAC-signed, per-site namespaced) ----
