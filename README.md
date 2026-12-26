@@ -10,10 +10,12 @@ This repo contains the full documentation set **and the built product**:
   Object classes + static assets) implementing the widget, visitor API,
   Telegram reply router, outbox, hosted registration (`/register/` → user ID
   → Mini App dashboard), team answering (premium), self-serve password reset,
-  and premium codes with a payment-provider webhook. Deployed live at
+  and premium self-serve: prepaid codes, a payment-provider webhook (auto
+  upgrade), and the `/premium/` checkout page (Pass 11 — set
+  `PREMIUM_CHECKOUT_URL` and the Buy button goes live). Deployed live at
   **https://try.standby.im** (register: `/register/`, Mini App: `/mini/`,
-  legacy dashboard: `/admin/`). Build log: `app/WORKLOG.md`; runbook:
-  `app/docs/troubleshooting.md`; launch plan:
+  premium: `/premium/`, legacy dashboard: `/admin/`). Build log:
+  `app/WORKLOG.md`; runbook: `app/docs/troubleshooting.md`; launch plan:
   `app/docs/launch-runbook.md`.
 - The folders below are the documentation it was built from.
 
@@ -71,4 +73,4 @@ This repo contains the full documentation set **and the built product**:
   (~11,100 visitor messages/day); your workload varies**.
 
 ---
-Generated December 2026 · Standby Engineering Series v2.2 (v2.1 + the shipped passes — hosted accounts, team answering, Mini App, self-serve accounts; see `app/WORKLOG.md`)
+Generated December 2026 · Standby Engineering Series v2.2 (v2.1 + the shipped passes — hosted accounts, team answering, Mini App, self-serve accounts, premium checkout; see `app/WORKLOG.md`)

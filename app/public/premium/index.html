@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Standby Premium</title>
+<link rel="icon" type="image/png" href="/brand/favicon.png">
+<style>
+  :root {
+    --accent: #1B7CF7; --bg: #0B111C; --card: #131C2E; --border: #1E293B;
+    --text: #E6EDF7; --muted: #8FA3C0; --gold: #F5B84B; --ok: #4ade80;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+         background: var(--bg); color: var(--text); font-size: 15px; line-height: 1.55;
+         -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 460px; margin: 0 auto; padding: 28px 20px 60px; }
+  .logo { display: block; margin: 0 auto 18px; height: 34px; }
+  h1 { font-size: 1.5rem; text-align: center; font-weight: 800; letter-spacing: -.3px; }
+  p.sub { color: var(--muted); text-align: center; margin: 8px 0 22px; font-size: 14px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 20px; margin-bottom: 14px; }
+  .card h3 { font-size: 15px; margin-bottom: 8px; }
+  ul.feats { list-style: none; }
+  ul.feats li { padding: 6px 0 6px 26px; position: relative; font-size: 14px; }
+  ul.feats li::before { content: '✓'; position: absolute; left: 2px; color: var(--ok); font-weight: 700; }
+  .pricebox { text-align: center; padding: 22px 20px; }
+  .price { font-size: 1.9rem; font-weight: 800; color: var(--gold); letter-spacing: -.5px; }
+  .per { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  button.buy, a.buy { display: block; width: 100%; margin-top: 16px; background: var(--gold); color: #1a1204;
+    border: 0; border-radius: 12px; padding: 13px; font-size: 15px; font-weight: 800; cursor: pointer;
+    text-decoration: none; text-align: center; transition: filter 120ms; }
+  button.buy:hover, a.buy:hover { filter: brightness(1.08); }
+  button.buy:disabled { background: var(--border); color: var(--muted); cursor: default; }
+  .fine { color: var(--muted); font-size: 12.5px; margin-top: 12px; text-align: center; }
+  .uid { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.3rem; font-weight: 700;
+         letter-spacing: 1px; text-align: center; background: var(--bg); border: 1px dashed var(--accent);
+         border-radius: 12px; padding: 14px 10px; margin: 12px 0; color: #7db8ff; word-break: break-all; }
+  .ghostbtn { background: none; border: 1px solid var(--border); color: var(--text); border-radius: 10px;
+              padding: 9px 13px; font-size: 13px; cursor: pointer; }
+  .ghostbtn:hover { border-color: var(--accent); }
+  .copied { color: var(--ok); font-size: 12.5px; margin-left: 8px; opacity: 0; transition: opacity .2s; }
+  .copied.show { opacity: 1; }
+  ol.steps { margin: 12px 0 0; padding-left: 0; list-style: none; counter-reset: s; }
+  ol.steps li { position: relative; counter-increment: s; padding: 7px 0 7px 36px; font-size: 13.5px; }
+  ol.steps li::before { content: counter(s); position: absolute; left: 0; top: 7px; width: 24px; height: 24px;
+                        border-radius: 50%; background: rgba(27,124,247,.16); color: #7db8ff; font-weight: 700;
+                        display: flex; align-items: center; justify-content: center; font-size: 12.5px; }
+  a.tglink { display: block; text-align: center; background: #2AABEE; color: #fff; border-radius: 12px;
+             padding: 13px; font-weight: 700; text-decoration: none; margin-top: 14px; font-size: 15px; }
+  a.redeemlink { color: #7db8ff; font-size: 13.5px; display: inline-block; margin-top: 10px; }
+  .fallback { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <img class="logo" src="/brand/wordmark-white.png" alt="Standby">
+
+  <h1>⭐ Standby Premium</h1>
+  <p class="sub">Everything on the free plan — plus your whole team on one bot.</p>
+
+  <div class="card">
+    <h3>What Premium unlocks</h3>
+    <ul class="feats">
+      <li><b>Team answering</b> — owner + up to 9 members; every member gets customer messages in their own Telegram</li>
+      <li><b>Member dashboard</b> — teammates answer chats in the Mini App, replies show “via &lt;member&gt;”</li>
+      <li><b>More businesses</b> — one Telegram account can own several businesses</li>
+      <li><b>Workspace switching</b> — flip between your business and teams you joined in one tap</li>
+    </ul>
+  </div>
+
+  <div class="card pricebox" id="pricebox">
+    <div class="price" id="price">Premium</div>
+    <div class="per" id="per">per business, per month</div>
+    <button class="buy" id="buy" disabled>Checking checkout…</button>
+    <p class="fine" id="buyhint">The upgrade applies automatically the moment the provider confirms — no code to type, no waiting.</p>
+
+    <div class="fallback" id="fallback">
+      <p style="color:var(--muted);font-size:13.5px;margin-top:6px">Online checkout is being wired up. Until it opens, you can still go premium:</p>
+      <ol class="steps">
+        <li><b>Have a premium code?</b> Open your dashboard’s Team tab and redeem it — the upgrade is instant.</li>
+        <li><b>No code?</b> Message us in the bot and we’ll sort you out.</li>
+      </ol>
+      <a class="redeemlink" href="/mini/">Open your dashboard →</a>
+    </div>
+  </div>
+
+  <div class="card" id="uidcard" style="display:none">
+    <h3>🪪 Keep this handy at checkout</h3>
+    <p style="font-size:13.5px;color:var(--muted)">The checkout asks for your <b>user ID</b> — that’s how we know which business to upgrade. Enter it exactly as shown:</p>
+    <div class="uid" id="uid">sb-…</div>
+    <div style="text-align:center"><button class="ghostbtn" id="copyuid">Copy user ID</button><span class="copied" id="copied">copied</span></div>
+    <p class="fine">You’ll also find it in the bot’s welcome message and on the dashboard Home.</p>
+  </div>
+
+  <a class="tglink" href="https://t.me/standbyimbot" target="_blank" rel="noopener">Questions? Ask in the bot</a>
+</div>
+
+<script>
+(function () {
+  var qs = new URLSearchParams(location.search);
+  var uid = (qs.get('user') || '').trim();
+  if (/^sb-[a-z2-9]{9}$/i.test(uid)) {
+    document.getElementById('uid').textContent = uid.toLowerCase();
+    document.getElementById('uidcard').style.display = '';
+  }
+
+  function flash(el) { el.classList.add('show'); setTimeout(function () { el.classList.remove('show'); }, 1400); }
+  var copyBtn = document.getElementById('copyuid');
+  if (copyBtn) copyBtn.addEventListener('click', function () {
+    navigator.clipboard.writeText(document.getElementById('uid').textContent).then(function () {
+      flash(document.getElementById('copied'));
+    });
+  });
+
+  var tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+  var buyBtn = document.getElementById('buy');
+
+  fetch('/api/premium/checkout')
+    .then(function (r) { return r.json(); })
+    .then(function (b) {
+      if (!b || !b.ok) throw new Error();
+      if (b.price) {
+        document.getElementById('price').textContent = b.price;
+        document.getElementById('per').style.display = 'none';
+      } else {
+        document.getElementById('price').textContent = 'Premium';
+      }
+      if (b.url) {
+        buyBtn.disabled = false;
+        buyBtn.textContent = 'Upgrade now →';
+        buyBtn.addEventListener('click', function (ev) {
+          // Inside Telegram, openLink keeps the user in the native flow;
+          // a plain anchor target=_blank is often blocked in the webview.
+          if (tg && typeof tg.openLink === 'function') { ev.preventDefault(); tg.openLink(b.url); }
+          else { window.open(b.url, '_blank', 'noopener'); }
+        });
+      } else {
+        buyBtn.style.display = 'none';
+        document.getElementById('buyhint').style.display = 'none';
+        document.getElementById('fallback').style.display = 'block';
+      }
+    })
+    .catch(function () {
+      buyBtn.style.display = 'none';
+      document.getElementById('buyhint').style.display = 'none';
+      document.getElementById('fallback').style.display = 'block';
+    });
+})();
+</script>
+</body>
+</html>

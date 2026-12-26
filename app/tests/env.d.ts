@@ -21,6 +21,8 @@ declare global {
       SHARED_WEBHOOK_SECRET: string;
       PAYMENT_WEBHOOK_SECRET: string;
       WORKER_HOST?: string;
+      PREMIUM_CHECKOUT_URL?: string;
+      PREMIUM_PRICE_LABEL?: string;
       TEST_MIGRATIONS: Array<{ name: string; queries: string[] }>;
     }
   }

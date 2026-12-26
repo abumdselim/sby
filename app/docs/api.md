@@ -59,6 +59,16 @@ wrong entry deletes the code, so guessing stops being useful. Rate-limited
 { "ok": true, "role": "owner", "site_id": "…", "business_name": "Rahim Store", "user_id": "sb-…", "plan": "free" }
 ```
 
+### `GET /api/premium/checkout`
+Public, sessionless config read that powers the **Buy** button (Pass 11): the `/premium/` page and the Mini App Team tab fetch it on load. Returns the operator's provider checkout link and price line — both come from optional non-secret Worker vars (`PREMIUM_CHECKOUT_URL`, `PREMIUM_PRICE_LABEL`), so wiring a provider needs zero code changes. A malformed or non-HTTPS `PREMIUM_CHECKOUT_URL` is served as `null` (the pages then show the fallback: redeem a code / ask in the bot) — a checkout link can never open a scheme like `javascript:`. No DB reads, no rate limit, no secrets.
+```json
+{ "ok": true, "url": "https://buy.stripe.com/…", "price": "$5 / month" }
+```
+Unset:
+```json
+{ "ok": true, "url": null, "price": null }
+```
+
 ### `POST /api/payments/webhook`
 Provider-agnostic purchase confirmation (auto-premium). Header `X-Payment-Secret` must match the `PAYMENT_WEBHOOK_SECRET` Worker secret (constant-time check). Body `{event_id, user_id, note?}`: `event_id` is the provider's event/charge id **and the idempotency key**; `user_id` names the registered business the purchase upgrades. Effects: the account flips to `premium`, one ledger row lands in `payment_events`, a **pre-redeemed** code row lands in `premium_codes` (note `payment:<event_id>` — it can never be re-redeemed), and the owner gets a best-effort Telegram DM. Unknown `user_id` → `404` (the provider retries and surfaces the mapping misconfiguration). Responses: `{plan:'premium'}` | `{duplicate:true}` (provider retry) | `{already:true}` (second payment for an already-premium business — recorded, not re-applied). Any provider (Stripe/Paddle/Telegram Payments) can be wired by pointing its webhook here; only the checkout page at the provider remains. Rate limits: none — the secret is the gate, same trust level as `SHARED_WEBHOOK_SECRET`.
 
@@ -165,7 +175,7 @@ reports `signed_in: false` (the Mini App shows the gate again).
 | `POST /admin/api/outbox/:id/replay?site_id=` | one-click replay — one delivery attempt NOW through the same engine the cron drain uses |
 | `POST /admin/api/outbox/:id/dismiss?site_id=` | drop a notification that can never deliver; the chat message stays in history |
 | `POST /admin/api/switch` `{site_id: string\|null}` | switch to another workspace of the same Telegram account — own business (owner session) or a live premium team (member session); target re-verified from D1 at switch time |
-| `GET /admin/api/session` | now also returns `workspaces` — the businesses this account can operate (own + premium teams), own first |
+| `GET /admin/api/session` | now also returns `workspaces` — the businesses this account can operate (own + premium teams), own first. Owner sessions also carry `user_id` (Pass 11) so the Mini App can build the `/premium/?user=…` checkout link |
 | `POST /admin/api/password` `{site_id, current_password, new_password}` | change the Mini App password — current password required, outstanding reset codes dropped |
 | `POST /admin/api/redeem` `{site_id, code}` | premium upgrade with an operator-minted `pm-…` code; one code = one business, once (owner-only) |
 

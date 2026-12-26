@@ -9,6 +9,7 @@ import { handleTelegramWebhook, handleSharedWebhook } from './handlers/telegramW
 import { handlePaymentsWebhook } from './handlers/paymentsWebhook';
 import { handleBootstrap, handleChatPost, handlePoll } from './handlers/chatApi';
 import { handleAccountsApi } from './handlers/accountsApi';
+import { handlePremiumCheckout } from './handlers/premiumApi';
 import { handleWsUpgrade } from './handlers/wsUpgrade';
 import { handleAdmin } from './handlers/adminApi';
 import { handleHealth } from './handlers/health';
@@ -61,6 +62,11 @@ export default {
       }
       if (path === '/api/chat/poll' && request.method === 'GET') {
         const res = await handlePoll(request, env);
+        logLine(path, null, started, res.status);
+        return res;
+      }
+      if (path === '/api/premium/checkout' && request.method === 'GET') {
+        const res = await handlePremiumCheckout(env);
         logLine(path, null, started, res.status);
         return res;
       }

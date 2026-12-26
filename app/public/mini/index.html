@@ -199,7 +199,7 @@
 
 <script>
 (function () {
-  var state = { siteId: null, business: null, view: 'home', session: null, role: 'owner', memberName: null, obOpen: false, workspaces: null };
+  var state = { siteId: null, business: null, view: 'home', session: null, role: 'owner', memberName: null, obOpen: false, workspaces: null, userId: null };
   var view = document.getElementById('view');
   var tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
   var api = function (path, opts) {
@@ -254,7 +254,7 @@
     api('/admin/api/session').then(function (b) {
       if (b && b.signed_in) {
         if (b.role === 'member') { enterWith({ role: 'member', site_id: b.site_id, business_name: b.business_name, member_name: b.member_name }); return; }
-        if (b.site_id) { enterWith({ role: 'owner', site_id: b.site_id, business_name: b.business_name, plan: b.plan }); return; }
+        if (b.site_id) { enterWith({ role: 'owner', site_id: b.site_id, business_name: b.business_name, plan: b.plan, user_id: b.user_id }); return; }
         return loadSites();
       }
       showLogin(initErr);
@@ -278,6 +278,7 @@
     state.siteId = info.site_id;
     state.business = info.business_name;
     state.memberName = info.member_name || null;
+    state.userId = info.user_id || null;
     enterDashboard();
   }
 
@@ -703,6 +704,8 @@
           '<p>One business, many operators: everyone on your team gets the customer messages in their own Telegram, and each reply goes straight to that visitor. Up to ' + (b.member_limit || 9) + ' members plus you.</p>' +
           '<div class="code" style="text-align:center">⭐ Premium feature</div>' +
           (isMember ? '' :
+            '<a class="abtn" id="getpremium" style="display:block;text-align:center;text-decoration:none;margin-top:12px;background:var(--gold,#F5B84B);color:#1a1204" href="/premium/' +
+            (state.userId ? '?user=' + encodeURIComponent(state.userId) : '') + '">Get Premium →</a>' +
             '<p style="margin-top:10px">Have a Premium code? Enter it here — the upgrade is instant and applies to this business.</p>' +
             '<div class="redeem"><input id="pcode" placeholder="pm-xxxxxxxxx" autocapitalize="none" autocomplete="off">' +
             '<button id="redeembtn">Redeem</button></div>' +
@@ -713,6 +716,11 @@
           '<span>answers customers today</span><span class="tag">Owner</span></div></div>';
         var rb = document.getElementById('redeembtn');
         if (rb) rb.addEventListener('click', doRedeem);
+        var gp = document.getElementById('getpremium');
+        if (gp) gp.addEventListener('click', function (ev) {
+          // Inside Telegram, openLink is the reliable way out of the webview.
+          if (tg && typeof tg.openLink === 'function') { ev.preventDefault(); tg.openLink(gp.href); }
+        });
         return;
       }
       // owner + members

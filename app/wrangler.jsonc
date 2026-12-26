@@ -18,6 +18,15 @@
   // webhook URLs and embed snippets). Secrets (MASTER_SECRET, IP_PEPPER,
   // AUTH_BOT_TOKEN, SHARED_WEBHOOK_SECRET, PAYMENT_WEBHOOK_SECRET) are set
   // with `wrangler secret put`, never here.
+  //
+  // Pass 11: premium checkout. When your payment provider's hosted checkout
+  // is ready, set these two non-secret vars (wrangler vars or dashboard →
+  // Settings → Variables) and the /premium/ page + Mini App Team tab start
+  // rendering the Buy button with zero code changes:
+  //   PREMIUM_CHECKOUT_URL  e.g. "https://buy.stripe.com/…" — must be https
+  //   PREMIUM_PRICE_LABEL   free-form, e.g. "$5 / month" (shown on /premium/)
+  // Both are optional: unset → the /premium/ page shows the graceful
+  // fallback (redeem a code / ask in the bot).
   "vars": {
     "WORKER_HOST": "https://try.standby.im"
   },

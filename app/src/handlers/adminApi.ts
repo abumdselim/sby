@@ -334,6 +334,7 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
       site_id: acct?.site_id ?? null,
       business_name: acct?.business_name ?? null,
       plan: acct?.plan ?? null,
+      user_id: acct?.user_id ?? null, // Pass 11: the /premium/ checkout link needs it (?user=…)
       workspaces,
     });
   }

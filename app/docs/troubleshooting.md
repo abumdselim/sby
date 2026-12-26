@@ -95,6 +95,14 @@ npx wrangler secret put PAYMENT_WEBHOOK_SECRET      # openssl rand -hex 24
 ```
 Then point the provider's webhook at `https://try.standby.im/api/payments/webhook` with the header `X-Payment-Secret: <that secret>`, and map the purchase to the buyer's Standby `user_id` (`sb-…`) — e.g. collect the user id on your checkout page and put it in the event payload `{event_id, user_id, note?}`. Providers retry webhooks; `event_id` is the dedupe key, so replays are acked (`duplicate:true`) and never double-apply. `404` responses mean the `user_id` mapping is wrong (fix it — the provider will retry). Manual fallback is always available: mint a code (above) and send it to the buyer. Ledger: `payment_events` (one row per accepted payment) + the pre-redeemed row in `premium_codes` carrying `payment:<event_id>` in its note. The secret carries upgrade authority — rotate it the same way as `SHARED_WEBHOOK_SECRET`.
 
+**The Buy button (Pass 11).** `/premium/` is live — it explains premium, shows the price, and asks the buyer to enter their `user_id` at checkout (the Mini App Team tab links there as `/premium/?user=<their id>`). It reads one public endpoint, `GET /api/premium/checkout`, which serves two optional non-secret Worker vars. When your provider checkout is ready, set them and the button appears with no code change:
+```bash
+npx wrangler deploy --var 'PREMIUM_CHECKOUT_URL:https://buy.stripe.com/…' \
+                     --var 'PREMIUM_PRICE_LABEL:$5 / month'
+# or in the dashboard: Workers → standby-core → Settings → Variables
+```
+`PREMIUM_CHECKOUT_URL` must be `https:` (anything malformed/non-HTTPS is served as `null` and the page shows the graceful fallback: redeem a code, or ask in the bot). Until the provider is wired, buyers see that fallback and the redeem box on the Team tab keeps working.
+
 **Upgrading / downgrading a plan.** The normal path is a premium code (above). For a manual fix: `UPDATE accounts SET plan = 'premium' WHERE user_id = 'sb-…'` (run via `npx wrangler d1 execute standby-db --remote --command "…"`). Effects: premium lifts the one-Telegram-one-business rule and enables team answering (existing `team_members` rows take effect immediately). Downgrading pauses team features on the next message — no cleanup required, members stay listed for when the plan returns.
 
 **Team tables.** `team_members` (one row per member, UNIQUE per site+Telegram user), `team_invites` (one live invite per site — PK), `message_anchors` (member reply anchors, keyed `chat_message_id × member_chat_id`), `pending_notifications.member_chat_id` (member copies in the outbox), `chat_messages.via_member` (who answered, owner replies only).

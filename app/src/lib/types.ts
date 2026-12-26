@@ -13,6 +13,8 @@ export interface Env {
   SHARED_WEBHOOK_SECRET: string; // X-Telegram-Bot-Api-Secret-Token for /api/telegram-shared-webhook
   PAYMENT_WEBHOOK_SECRET: string; // X-Payment-Secret for /api/payments/webhook (auto premium)
   WORKER_HOST?: string; // e.g. https://try.standby.im (set in deploy)
+  PREMIUM_CHECKOUT_URL?: string; // provider checkout link the /premium/ page's Buy button opens (Pass 11)
+  PREMIUM_PRICE_LABEL?: string; // free-form price line shown on /premium/, e.g. "$5 / month"
 }
 
 export type ApiCode =

@@ -29,6 +29,7 @@ app/
       chatApi.ts             visitor bootstrap/send/poll (idempotent, cookie sessions, lead details, team fan-out)
       accountsApi.ts         hosted flow: register, business logo, Mini App password + initData login, password reset
       paymentsWebhook.ts     provider-agnostic purchase webhook (auto premium, idempotent by event id)
+      premiumApi.ts          GET /api/premium/checkout — the Buy button's config read (Pass 11)
       wsUpgrade.ts           WebSocket upgrade → SessionRoom DO
       adminApi.ts            dashboard API: magic-link/password/initData sessions (owner + member roles), wizard, sites, customers, report, team
       scheduled.ts           cron: outbox drain (owner + team copies), stats rollup, dedupe prune
@@ -40,13 +41,14 @@ app/
   public/
     register/                hosted-flow signup (business name, logo, password)
     reset/                   self-serve password reset (code via the shared bot)
+    premium/                 premium checkout page (Buy button → the provider link; graceful fallback until wired)
     mini/                    Telegram Mini App dashboard (Telegram initData auto-login + password gate, member mode, Team tab)
     widget.js                embed loader (one script tag)
     widget/                  iframe chat app (vanilla JS, optional lead details)
     admin/                   dashboard SPA (hash routing, vanilla JS)
     index.html               landing · 404.html
-  tests/                     vitest suite, in-Workers runtime (119 tests incl. the load test)
-  WORKLOG.md                 phase-by-phase build log (P0–P7 + passes 2–6)
+  tests/                     vitest suite, in-Workers runtime (123 tests incl. the load test)
+  WORKLOG.md                 phase-by-phase build log (P0–P7 + passes 2–11)
   docs/                      getting-started · self-hosting · customizing · telegram-best-practices · api · troubleshooting · launch-runbook
 ```
 
@@ -65,7 +67,7 @@ Rules:
 - A user ID already bound to another chat can never be re-bound (anti-hijack, same rule as site claims).
 - Abuse guards: registration 3/hour/IP, Mini App password logins 5/10min/IP (initData logins 30/10min/IP — one per app launch), password resets 5 requests + 10 confirms per 10 min/IP, passwords PBKDF2-SHA256 (100k iterations) — never stored or logged in plaintext.
 - **Self-serve password reset**: `/reset/` sends a 6-digit code to the account's bound Telegram chat (no email provider, no new secret); the code is stored as an HMAC, lives 15 minutes, and five wrong entries kill it. A signed-in owner changes the password from **Home → 🔑 Password** (current password required).
-- **Premium is self-serve too**: the operator mints prepaid codes (`node scripts/mint-premium.mjs`), the owner redeems one in the Mini App's **Team** tab — instant, one code = one business, once.
+- **Premium is self-serve too**: the operator mints prepaid codes (`node scripts/mint-premium.mjs`), the owner redeems one in the Mini App's **Team** tab — instant, one code = one business, once. Online checkout lives at `/premium/` (Pass 11): once the operator sets `PREMIUM_CHECKOUT_URL`, its Buy button opens the provider's hosted checkout and Pass 10's webhook applies the upgrade automatically; until then the page shows the graceful fallback (redeem a code / ask in the bot).
 - Visitors can volunteer name/email/phone in the widget ("＋ Contact details") — stored on the visitor row, shown in dashboards and transcripts.
 
 ## The one invariant (R1)
@@ -116,13 +118,15 @@ npx wrangler deploy
 | `assets.not_found_handling` | `404-page` → serves `public/404.html` for unmatched paths |
 | `assets.run_worker_first` | `[/api/*, /admin/*]` — dynamic routes must invoke the Worker |
 | `vars.WORKER_HOST` | Public origin used to build webhook URLs and snippets |
+| `vars.PREMIUM_CHECKOUT_URL` | Optional (Pass 11): provider checkout link the `/premium/` Buy button opens — must be `https:`; unset → the page shows its fallback |
+| `vars.PREMIUM_PRICE_LABEL` | Optional: free-form price line on `/premium/`, e.g. `$5 / month` |
 | `d1_databases[0]` | `DB` → `standby-db` (source of truth) + `migrations_dir` |
 | `kv_namespaces[0]` | `CACHE` → read-mostly site-config cache |
 | `durable_objects` | `SESSION_ROOM` (SessionRoom) + `IP_GUARD` (IpGuard) |
 | `migrations[0]` | `v1` — declares both DO classes SQLite-backed |
 | `triggers.crons` | `*/1 * * * *` — outbox drain + stats rollup + dedupe prune |
 
-Secrets (`wrangler secret put`, never in the file): `MASTER_SECRET` (cookie signing + token sealing), `IP_PEPPER` (IP hash salt), `AUTH_BOT_TOKEN` (auth bot **and** shared chat bot), `SHARED_WEBHOOK_SECRET` (shared webhook verification).
+Secrets (`wrangler secret put`, never in the file): `MASTER_SECRET` (cookie signing + token sealing), `IP_PEPPER` (IP hash salt), `AUTH_BOT_TOKEN` (auth bot **and** shared chat bot), `SHARED_WEBHOOK_SECRET` (shared webhook verification), `PAYMENT_WEBHOOK_SECRET` (payments webhook — upgrade authority).
 
 Dashboard settings (site → Configure): `greeting`, `accent_color`, `position` (bottom-left/right), `offline_hours` (UTC `HH:MM-HH:MM`), `domain` (card label), pause toggle; site-level: reset-connection (rotates the per-site webhook secret), delete (cascades).
 
@@ -151,7 +155,7 @@ Dashboard settings (site → Configure): `greeting`, `accent_color`, `position` 
 
 **I forgot my password — do I need the operator?** No. Open `/reset/` (or the link under the Mini App login form), enter your user ID, and a 6-digit code lands in the Telegram chat bound to that account. Enter it with a new password on the same page — you are signed in immediately. The code is stored as an HMAC, lives 15 minutes, and five wrong entries cancel it. Signed in already? Change it from **Home → 🔑 Password** (current password required).
 
-**How do I get premium without talking to anyone?** With a prepaid code: the operator mints them (`node scripts/mint-premium.mjs`), you enter the code in the Mini App's **Team** tab and the business upgrades instantly — team answering, more businesses per Telegram account. One code upgrades one business, once. Operators can also wire a payment provider (Stripe/Paddle/Telegram Payments) to `POST /api/payments/webhook` so purchases apply themselves — see [docs/troubleshooting.md](docs/troubleshooting.md).
+**How do I get premium without talking to anyone?** Two self-serve paths. With a prepaid code: the operator mints them (`node scripts/mint-premium.mjs`), you enter the code in the Mini App's **Team** tab and the business upgrades instantly — team answering, more businesses per Telegram account. One code upgrades one business, once. Or online checkout: the **Get Premium** button on the Team tab (and `/premium/` on the web) opens the provider's hosted checkout — the operator wires it by setting `PREMIUM_CHECKOUT_URL` (plus an optional `PREMIUM_PRICE_LABEL`); the provider's webhook then applies the upgrade automatically. See [docs/troubleshooting.md](docs/troubleshooting.md).
 
 **Do you store file contents?** There's no upload path: the widget is text-only, so nothing to store. Files sent to Telegram by the owner stay in Telegram — Standby stores only text and never proxies media.
 

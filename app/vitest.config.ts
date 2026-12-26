@@ -28,6 +28,10 @@ export default defineConfig(async () => {
             AUTH_BOT_TOKEN: '123456:TEST-AUTH-BOT-TOKEN',
             SHARED_WEBHOOK_SECRET: 'test-shared-secret',
             PAYMENT_WEBHOOK_SECRET: 'test-pay-secret',
+            // Pass 11: checkout config defaults — the unset/non-HTTPS cases
+            // are covered by mutating these bindings inside the tests.
+            PREMIUM_CHECKOUT_URL: 'https://buy.example.com/standby-premium',
+            PREMIUM_PRICE_LABEL: '$5 / month',
           },
         },
       }),
