@@ -224,8 +224,9 @@ async function loadPhoto(env: Env, mediaId: string | null): Promise<{ bytes: Uin
 }
 
 /** Commit point: the visitor message is durable in D1 BEFORE Telegram is
- *  called. If the send fails, the row stays and the outbox reconciles. */
-async function insertVisitorMessage(
+ *  called. If the send fails, the row stays and the outbox reconciles.
+ *  Exported for the agent test-message path (Pass 18) — same real flow. */
+export async function insertVisitorMessage(
   env: Env,
   site: SiteRow,
   cfg: SiteConfigRow,

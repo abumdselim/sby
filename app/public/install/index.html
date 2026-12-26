@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install with AI — Standby</title>
+<style>
+  :root { --bg:#0B1220; --card:#111B2C; --border:#223351; --text:#E7EEF8; --muted:#8FA3C2; --accent:#1B7CF7; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; line-height:1.55; }
+  .wrap { max-width:860px; margin:0 auto; padding:48px 20px 80px; }
+  a { color:var(--accent); }
+  h1 { font-size:clamp(1.7rem,5vw,2.6rem); letter-spacing:-.02em; margin-bottom:10px; }
+  .sub { color:var(--muted); font-size:1.05rem; max-width:44rem; }
+  .step { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:20px 22px; margin-top:22px; }
+  .step h2 { font-size:1.05rem; margin-bottom:8px; }
+  .step p { color:var(--muted); font-size:.95rem; }
+  .step p b, .step p a { color:var(--text); }
+  textarea, input { width:100%; background:#0A101C; border:1px solid var(--border); border-radius:10px; color:var(--text);
+                     font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; padding:12px 14px; outline:none; }
+  textarea:focus, input:focus { border-color:var(--accent); }
+  textarea { min-height:340px; resize:vertical; white-space:pre-wrap; }
+  input.keybox { letter-spacing:.03em; }
+  .btn { display:inline-block; border:0; border-radius:10px; background:var(--accent); color:#fff; font-size:.92rem;
+         padding:10px 18px; cursor:pointer; margin-top:12px; text-decoration:none; }
+  .btn.ghost { background:transparent; border:1px solid var(--border); color:var(--muted); }
+  pre.code { background:#0A101C; border:1px solid var(--border); border-radius:10px; color:#9EC1FF; overflow-x:auto;
+             font:12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; padding:14px 16px; margin-top:12px; white-space:pre; }
+  .note { font-size:.85rem; color:var(--muted); margin-top:10px; }
+  .ok { color:#4ade80; }
+  footer { margin-top:40px; color:var(--muted); font-size:.85rem; text-align:center; }
+  @media (max-width:640px) { .wrap { padding:32px 14px 64px; } .step { padding:16px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Install with AI</h1>
+  <p class="sub">Standby speaks to agents: a machine-readable manifest, a REST API and an MCP server. Paste the prompt below into any AI coding agent (Cursor, Claude Code, Copilot, Windsurf…) and it will install the widget on your site, verify the page, and send a live test message to your Telegram.</p>
+
+  <div class="step">
+    <h2>1 · Have a Standby account</h2>
+    <p>Register at <a href="/register/">/register/</a> (one minute — business name + password), then bind your Telegram: send the <b>sb-…</b> user ID to the bot and press <b>Start</b>. Owners who already run the dashboard can skip this.</p>
+  </div>
+
+  <div class="step">
+    <h2>2 · Get an agent API key</h2>
+    <p>Open the Mini App → <b>Team</b> tab → <b>🤖 Install with AI</b> → <b>Generate agent API key</b>. The key looks like <span class="ok">sbk_…</span> and is shown once. It acts on exactly this account and site, and you can rotate or revoke it anytime from the same place.</p>
+    <p class="note">Why a key? So the agent never needs your password or Telegram. Scopes, rate limits and revocation are built in.</p>
+  </div>
+
+  <div class="step">
+    <h2>3 · Copy the prompt into your agent</h2>
+    <p>Paste your key below — the prompt fills itself. Then paste the whole prompt into your agent and watch it work.</p>
+    <input class="keybox" id="key" placeholder="sbk_…" autocapitalize="off" autocomplete="off" spellcheck="false" style="margin-top:12px">
+    <textarea id="prompt" spellcheck="false"></textarea>
+    <button class="btn" id="copy">Copy prompt</button>
+    <span id="copied" class="note ok" style="display:none">Copied — paste it into your agent</span>
+  </div>
+
+  <div class="step">
+    <h2>For MCP-native agents</h2>
+    <p>If your agent supports remote MCP servers, add this and ask it to "install Standby" — same tools, native transport:</p>
+    <pre class="code">{
+  "mcpServers": {
+    "standby": {
+      "type": "http",
+      "url": "https://try.standby.im/mcp",
+      "headers": { "Authorization": "Bearer sbk_YOUR_KEY_HERE" }
+    }
+  }
+}</pre>
+    <p class="note">Tools: <span class="ok">standby_get_manifest · standby_get_site · standby_get_snippet · standby_configure_widget · standby_send_test_message · standby_check_install · standby_health</span></p>
+  </div>
+
+  <div class="step">
+    <h2>Manual install (no agent)</h2>
+    <p>The whole "agent" part is optional. The classic two-line embed still works — paste it before <b>&lt;/body&gt;</b>:</p>
+    <pre class="code" id="snippet">&lt;script&gt;window.STANDBY={siteKey:"YOUR_SITE_KEY",baseUrl:"https://try.standby.im",color:"#1B7CF7",position:"bottom-right"};&lt;/script&gt;
+&lt;script src="https://try.standby.im/widget.js" defer&gt;&lt;/script&gt;</pre>
+    <p class="note">Your site key is on the dashboard. Docs: <a href="/docs/getting-started.md">getting started</a> · <a href="/api/agent/manifest">agent manifest</a></p>
+  </div>
+
+  <footer>Standby — your website's visitors, one Telegram chat away. · <a href="/">try.standby.im</a></footer>
+</div>
+<script>
+(function () {
+  var keyInput = document.getElementById('key');
+  var promptBox = document.getElementById('prompt');
+
+  function buildPrompt(key) {
+    var k = (key || 'sbk_PASTE_YOUR_KEY_HERE').trim();
+    return 'Install the Standby chat widget on my website.\n\n' +
+      'What Standby is: a chat widget that turns my website visitors into Telegram messages — visitors chat on my site, I answer from Telegram (my replies go back to the visitor), photos work both ways.\n\n' +
+      'You are the installation agent. Verify each step before moving to the next:\n\n' +
+      '1. Read the agent manifest: GET https://try.standby.im/api/agent/manifest (no auth). Follow it exactly — it defines every endpoint, the embed snippet template and the verification contract.\n' +
+      '2. My Standby API key: ' + k + '\n' +
+      '   Send it as "Authorization: Bearer <key>" on every /api/agent/v1 call. NEVER print, log, echo or store the key anywhere else.\n' +
+      '3. GET /api/agent/v1/site — see the current site, config, snippet and delivery health.\n' +
+      '4. Choose a greeting that fits my site\'s tone and PATCH /api/agent/v1/site/config (change accent_color / position only if I asked).\n' +
+      '5. Inject the embed snippet from GET /api/agent/v1/site/snippet at the end of <body> on every page (or my single shared layout / footer partial). It is plain <script> — no build step in any stack. The window.STANDBY line must come BEFORE the loader tag, and the loader must appear exactly once per page.\n' +
+      '6. POST /api/agent/v1/site/verify-install with my site URL. Keep fixing whatever its advice says until ok=true.\n' +
+      '7. POST /api/agent/v1/site/test-message with {"text":"Install check — reply under this notification to answer the visitor."}. delivered:true means my Telegram received a real message card — that is the proof of a working install.\n' +
+      '8. Finish with a short report: which files changed, the verify-install output, the test-message result, and anything I must do manually (for example press Start on the Telegram bot if the owner chat was never claimed).\n\n' +
+      'If you support MCP, you may instead connect to https://try.standby.im/mcp (streamable HTTP) with header "Authorization: Bearer ' + k + '" and use the standby_* tools instead of raw REST.';
+  }
+
+  promptBox.value = buildPrompt(keyInput.value);
+  keyInput.addEventListener('input', function () { promptBox.value = buildPrompt(keyInput.value); });
+  document.getElementById('copy').addEventListener('click', function () {
+    var done = function () {
+      var t = document.getElementById('copied');
+      t.style.display = 'inline';
+      setTimeout(function () { t.style.display = 'none'; }, 2200);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(promptBox.value).then(done, done);
+    else { promptBox.select(); document.execCommand('copy'); done(); }
+  });
+})();
+</script>
+</body>
+</html>

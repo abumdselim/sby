@@ -688,6 +688,25 @@
   // ---- Team ----
   // Members see the roster read-only (the server also hides the live invite
   // from them); only the owner gets invite + remove controls.
+
+  /** The ready-made prompt an owner pastes into Cursor / Claude Code / etc. —
+   *  same text as /install/ (keep the two in sync). */
+  function buildAgentPrompt(key) {
+    return 'Install the Standby chat widget on my website.\n\n' +
+      'What Standby is: a chat widget that turns my website visitors into Telegram messages — visitors chat on my site, I answer from Telegram (my replies go back to the visitor), photos work both ways.\n\n' +
+      'You are the installation agent. Verify each step before moving to the next:\n\n' +
+      '1. Read the agent manifest: GET https://try.standby.im/api/agent/manifest (no auth). Follow it exactly — it defines every endpoint, the embed snippet template and the verification contract.\n' +
+      '2. My Standby API key: ' + key + '\n' +
+      '   Send it as "Authorization: Bearer <key>" on every /api/agent/v1 call. NEVER print, log, echo or store the key anywhere else.\n' +
+      '3. GET /api/agent/v1/site — see the current site, config, snippet and delivery health.\n' +
+      '4. Choose a greeting that fits my site\'s tone and PATCH /api/agent/v1/site/config (change accent_color / position only if I asked).\n' +
+      '5. Inject the embed snippet from GET /api/agent/v1/site/snippet at the end of <body> on every page (or my single shared layout / footer partial). It is plain <script> — no build step in any stack. The window.STANDBY line must come BEFORE the loader tag, and the loader must appear exactly once per page.\n' +
+      '6. POST /api/agent/v1/site/verify-install with my site URL. Keep fixing whatever its advice says until ok=true.\n' +
+      '7. POST /api/agent/v1/site/test-message with {"text":"Install check — reply under this notification to answer the visitor."}. delivered:true means my Telegram received a real message card — that is the proof of a working install.\n' +
+      '8. Finish with a short report: which files changed, the verify-install output, the test-message result, and anything I must do manually (for example press Start on the Telegram bot if the owner chat was never claimed).\n\n' +
+      'If you support MCP, you may instead connect to https://try.standby.im/mcp (streamable HTTP) with header "Authorization: Bearer ' + key + '" and use the standby_* tools instead of raw REST.';
+  }
+
   function renderTeam() {
     api('/admin/api/team?site_id=' + encodeURIComponent(state.siteId)).then(function (b) {
       if (!b.ok) throw new Error();
@@ -747,6 +766,14 @@
           html += '<button class="abtn" id="mkinv">Create invite link</button>';
         }
         html += '</div>';
+        // 🤖 Install with AI (Pass 18): an agent API key + the ready-made
+        // prompt — the owner pastes it into Cursor/Claude/etc. and the agent
+        // installs, configures and verifies the widget on their site.
+        html += '<div class="teamcard" style="margin-top:12px"><h3>🤖 Install with AI</h3>' +
+          '<p>Let any AI coding agent install and verify the widget on your site. Generate an agent API key, copy the ready prompt, paste it into your agent. The key acts only on this business and you can revoke it here anytime.</p>' +
+          '<div id="aikeys"></div>' +
+          '<button class="abtn" id="genkey">Generate agent API key</button>' +
+          '<p class="err" id="aierr" style="margin-top:8px"></p></div>';
       }
       view.innerHTML = html;
       view.querySelectorAll('[data-rm]').forEach(function (btn) {
@@ -777,6 +804,38 @@
         api('/admin/api/team/invite?site_id=' + encodeURIComponent(state.siteId), { method: 'DELETE' })
           .then(function (r) { if (r.ok) renderTeam(); else rv.disabled = false; })
           .catch(function () { rv.disabled = false; });
+      });
+      // ---- 🤖 Install with AI ----
+      var aiBox = document.getElementById('aikeys');
+      if (aiBox) {
+        api('/api/mini/apikey?site_id=' + encodeURIComponent(state.siteId)).then(function (k) {
+          if (k && k.prefix) aiBox.innerHTML = '<div class="code">' + esc(k.prefix) + '…</div>' +
+            '<p style="margin:6px 0">Key active since ' + fmtTime(k.created_at) + ' — rotate below to invalidate it.</p>';
+        }).catch(function () { /* key status is cosmetic */ });
+      }
+      var gk = document.getElementById('genkey');
+      if (gk) gk.addEventListener('click', function () {
+        gk.disabled = true; gk.textContent = 'Generating…';
+        var e = document.getElementById('aierr');
+        api('/api/mini/apikey', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ site_id: state.siteId }) })
+          .then(function (r) {
+            if (!r || !r.ok || !r.api_key) throw new Error('no key');
+            if (e) e.textContent = '';
+            aiBox.innerHTML = '<div class="code">' + esc(r.api_key) + '</div>' +
+              '<button class="abtn" id="copyprompt">Copy AI install prompt</button>' +
+              '<p style="margin-top:8px">Shown once — copy the prompt now, the key is inside it.</p>';
+            gk.style.display = 'none';
+            var cbtn = document.getElementById('copyprompt');
+            cbtn.addEventListener('click', function () {
+              var done = function () { cbtn.textContent = 'Copied ✓'; setTimeout(function () { cbtn.textContent = 'Copy AI install prompt'; }, 2200); };
+              if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(buildAgentPrompt(r.api_key)).then(done, done);
+              else done();
+            });
+          })
+          .catch(function () {
+            gk.disabled = false; gk.textContent = 'Generate agent API key';
+            if (e) e.textContent = 'Could not create the key — try again.';
+          });
       });
     }).catch(function () { view.innerHTML = '<div class="empty">Could not load the team.</div>'; });
   }

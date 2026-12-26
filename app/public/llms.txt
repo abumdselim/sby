@@ -1,0 +1,34 @@
+# Standby
+
+> A chat widget for any website that delivers visitor messages to the owner's
+> Telegram — visitors chat on the site, the owner answers from Telegram,
+> replies are routed back to the exact visitor by anchored reply, photos flow
+> both ways. One Cloudflare Worker on the free tier.
+
+## Install with an AI agent
+
+Any coding agent can install Standby end-to-end (inject snippet, configure,
+verify the page, send a live Telegram test message). Two transports:
+
+- REST: `GET /api/agent/manifest` — the full machine-readable spec (no auth).
+  Agent endpoints live under `/api/agent/v1/*` with `Authorization: Bearer sbk_…`.
+- MCP: `POST /mcp` — stateless streamable-HTTP JSON-RPC 2.0, same Bearer auth,
+  tools `standby_get_manifest`, `standby_get_site`, `standby_get_snippet`,
+  `standby_configure_widget`, `standby_send_test_message`,
+  `standby_check_install`, `standby_health`.
+
+API keys: owner generates one in the Mini App (Team tab → 🤖 Install with AI)
+or reads `/install/` for the ready-made prompt. One key per account; HMAC
+hashes only in D1; rotate/revoke anytime.
+
+## Operator pages
+
+- `/` — landing and pricing story
+- `/register/` — hosted signup (business name, logo, password → sb-… user ID)
+- `/install/` — "Install with AI" prompt + MCP config + manual snippet
+- `/demo/` — live demo of the widget on a fake customer site
+- `/widget/index.html?site_key=…` — the chat panel (iframe app)
+- `/mini/` — Telegram Mini App dashboard
+- `/admin/` — owner dashboard SPA
+- `/docs/getting-started.md`, `/docs/self-hosting.md`, `/docs/api.md`,
+  `/docs/troubleshooting.md`, `/docs/telegram-best-practices.md`

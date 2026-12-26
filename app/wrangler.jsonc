@@ -12,7 +12,7 @@
     // Matched assets are served WITHOUT invoking the Worker by default, so
     // every dynamic route must be listed here explicitly (404-page only
     // applies to unmatched asset requests).
-    "run_worker_first": ["/api/*", "/admin/*"]
+    "run_worker_first": ["/api/*", "/admin/*", "/mcp"]
   },
   // Non-secret vars: the public host this deployment serves (used for
   // webhook URLs and embed snippets). Secrets (MASTER_SECRET, IP_PEPPER,

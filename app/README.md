@@ -23,7 +23,7 @@ app/
   src/
     index.ts                 entrypoint: routing (/api/*, /admin/*, assets) + cron
     lib/                     types, crypto (AES-GCM envelope, HMAC), telegram client,
-                             outbox math, ratelimit contracts, media helpers, sanitize
+                             outbox math, ratelimit contracts, media helpers, apikey (agent keys), sanitize
     handlers/
       telegramWebhook.ts     verify → dedupe → /start claim | account auth | team join | reply router (R1)
       chatApi.ts             visitor bootstrap/send/poll + photo upload/serve (idempotent, cookie sessions, lead details, team fan-out)
@@ -33,11 +33,13 @@ app/
       wsUpgrade.ts           WebSocket upgrade → SessionRoom DO
       adminApi.ts            dashboard API: magic-link/password/initData sessions (owner + member roles), wizard, sites, customers, report, team
       scheduled.ts           cron: outbox drain (owner + team copies), stats rollup, dedupe prune
+      agentApi.ts            AI-agent install API: manifest, /api/agent/v1 (site/snippet/config/test-message/verify-install/health), Bearer sbk_ keys
+      mcp.ts                 MCP server at /mcp — stateless streamable-HTTP JSON-RPC, 7 standby_* tools wrapping agentApi
       health.ts              GET /api/health
     do/
       sessionRoom.ts         SessionRoom DO (hibernating WS, event log, rate windows)
       ipGuard.ts             IpGuard DO (per-IP sliding window)
-  migrations/                0001 schema · 0002 webhook+outbox · 0003 admin · 0004 login · 0005 shared bot · 0006 write-diet · 0007 accounts · 0008 team · 0009 member mini · 0010 self-service (password reset + premium codes) · 0011 payment events · 0012 media (photos)
+  migrations/                0001 schema · 0002 webhook+outbox · 0003 admin · 0004 login · 0005 shared bot · 0006 write-diet · 0007 accounts · 0008 team · 0009 member mini · 0010 self-service (password reset + premium codes) · 0011 payment events · 0012 media (photos) · 0013 api keys (AI agents)
   public/
     register/                hosted-flow signup (business name, logo, password)
     reset/                   self-serve password reset (code via the shared bot)
@@ -46,9 +48,11 @@ app/
     mini/                    Telegram Mini App dashboard (Telegram initData auto-login + password gate, member mode, Team tab)
     widget.js                embed loader (one script tag)
     widget/                  iframe chat app (vanilla JS, optional lead details, photo attach + lightbox)
+    install/                 "Install with AI" page (prompt generator + MCP config)
+    llms.txt                 agent-readable product map
     admin/                   dashboard SPA (hash routing, vanilla JS)
     index.html               landing (international SaaS, English) · 404.html
-  tests/                     vitest suite, in-Workers runtime (131 tests incl. the load test)
+  tests/                     vitest suite, in-Workers runtime (145 tests incl. the load test)
   WORKLOG.md                 phase-by-phase build log (P0–P7 + passes 2–12)
   docs/                      getting-started · self-hosting · customizing · telegram-best-practices · api · troubleshooting · launch-runbook
 ```
@@ -157,6 +161,8 @@ Dashboard settings (site → Configure): `greeting`, `accent_color`, `position` 
 **I forgot my password — do I need the operator?** No. Open `/reset/` (or the link under the Mini App login form), enter your user ID, and a 6-digit code lands in the Telegram chat bound to that account. Enter it with a new password on the same page — you are signed in immediately. The code is stored as an HMAC, lives 15 minutes, and five wrong entries cancel it. Signed in already? Change it from **Home → 🔑 Password** (current password required).
 
 **How do I get premium without talking to anyone?** Two self-serve paths. With a prepaid code: the operator mints them (`node scripts/mint-premium.mjs`), you enter the code in the Mini App's **Team** tab and the business upgrades instantly — team answering, more businesses per Telegram account. One code upgrades one business, once. Or online checkout: the **Get Premium** button on the Team tab (and `/premium/` on the web) opens the provider's hosted checkout — the operator wires it by setting `PREMIUM_CHECKOUT_URL` (plus an optional `PREMIUM_PRICE_LABEL`); the provider's webhook then applies the upgrade automatically. See [docs/troubleshooting.md](docs/troubleshooting.md).
+
+**How do AI agents install Standby?** Standby speaks agent natively: `GET /api/agent/manifest` is a machine-readable spec any AI can follow, `/api/agent/v1/*` is a Bearer-key REST API (site info, snippet, config, test message, verify-install, health), and `/mcp` is a stateless streamable-HTTP MCP server with 7 `standby_*` tools. Owners generate an API key (`sbk_…`, HMAC-hashed, one per account, rotate/revoke anytime) in the Mini App **Team** tab → 🤖 Install with AI, and copy the ready-made prompt from **/install/**. The agent injects the snippet, configures the greeting, verifies the page, and sends a live test message to the owner's Telegram.
 
 **Do you store file contents?** The chat carries photos both ways (Pass 17). Visitor images are resized to ≤1280px JPEG in the browser and uploaded as raw bytes; owner photos arrive through Telegram's getFile. Bytes live in the KV namespace under unguessable `media:<id>` keys — ≤2 MB each, type sniffed by magic bytes (JPEG/PNG/WebP only), 90-day TTL keeps the 1 GB free quota bounded — and are served over capability URLs (`/api/media/:id`, immutable and edge-cached, so repeat views cost zero KV reads). D1 stores only the id + dimensions, so message rows and the load-test write math are unchanged. Text stays text-only in D1 as before.
 

@@ -10,6 +10,8 @@ import { handlePaymentsWebhook } from './handlers/paymentsWebhook';
 import { handleBootstrap, handleChatPost, handlePoll, handleMediaUpload, handleMediaGet } from './handlers/chatApi';
 import { handleAccountsApi } from './handlers/accountsApi';
 import { handlePremiumCheckout } from './handlers/premiumApi';
+import { handleAgentApi } from './handlers/agentApi';
+import { handleMcp } from './handlers/mcp';
 import { handleWsUpgrade } from './handlers/wsUpgrade';
 import { handleAdmin } from './handlers/adminApi';
 import { handleHealth } from './handlers/health';
@@ -76,6 +78,16 @@ export default {
         logLine(path, null, started, res.status);
         return res;
       }
+
+      // Group B3 — AI-agent install API (Pass 18): manifest, REST v1, MCP.
+      // CORS-enabled: browser-resident agents call these cross-origin.
+      if (path === '/mcp' || path.startsWith('/api/agent/')) {
+        const res = path === '/mcp'
+          ? await handleMcp(request, env)
+          : await handleAgentApi(request, env, path);
+        logLine(path, null, started, res.status);
+        return res;
+      }
       if (path === '/api/premium/checkout' && request.method === 'GET') {
         const res = await handlePremiumCheckout(env);
         logLine(path, null, started, res.status);
@@ -94,6 +106,7 @@ export default {
         (path === '/api/register' && request.method === 'POST') ||
         (path === '/api/mini/login' && request.method === 'POST') ||
         (path === '/api/mini/initdata' && request.method === 'POST') ||
+        (path === '/api/mini/apikey' && ['POST', 'GET', 'DELETE'].includes(request.method)) ||
         (path === '/api/password/reset/request' && request.method === 'POST') ||
         (path === '/api/password/reset/confirm' && request.method === 'POST') ||
         (/^\/api\/logo\//.test(path) && request.method === 'GET')

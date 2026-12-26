@@ -12,6 +12,10 @@
 //                             account's bound Telegram chat (no email needed)
 //   POST /api/password/reset/confirm {user_id, code, password}
 //                             → new password + owner session cookie
+//   POST /api/mini/apikey     (owner session) → a NEW agent API key (sbk_…,
+//                             plaintext shown ONCE) — rotates any old key
+//   GET  /api/mini/apikey     → {prefix, created_at} of the current key
+//   DELETE /api/mini/apikey   → revoke
 //
 // One registered account = one business = one site (is_shared=1). The
 // Telegram binding is NOT done here — the owner sends the user ID inside the
@@ -24,7 +28,8 @@ import { hashPassword, verifyPassword, hmacHex, timingSafeEqual, ipHash } from '
 import { validateWebAppInitData, callBotApi } from '../lib/telegram';
 import { checkLimits } from '../lib/ratelimit';
 import type { RateLimiter } from '../lib/ratelimit';
-import { issueAdminCookie, issueMemberCookie } from './adminApi';
+import { issueAdminCookie, issueMemberCookie, readAdminSession } from './adminApi';
+import { newApiKey, hashApiKey, keyPrefix } from '../lib/apikey';
 
 const LOGO_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 const LOGO_MAX_CHARS = 96_000; // ~70 KB binary — client resizes to ≤192 px
@@ -45,6 +50,38 @@ interface RegisterBody {
 
 export async function handleAccountsApi(request: Request, env: Env, path: string): Promise<Response> {
   const method = request.method;
+
+  // ---- API keys for AI agents (Pass 18) ----
+  // One key per account; POST rotates, DELETE revokes. The plaintext key is
+  // returned exactly once — D1 keeps only the HMAC hash + display prefix.
+  if (path === '/api/mini/apikey') {
+    const session = await readAdminSession(request, env);
+    if (!session || session.role !== 'owner') throw new ApiError(401, 'unauthorized', 'owner sign-in required');
+    const siteId = method === 'POST'
+      ? ((await request.json().catch(() => null)) as { site_id?: string } | null)?.site_id ?? null
+      : new URL(request.url).searchParams.get('site_id');
+    const account = await accountForOwner(env, session.tgUserId, siteId);
+
+    if (method === 'POST') {
+      const key = await newApiKey();
+      await env.DB.batch([
+        env.DB.prepare(`DELETE FROM api_keys WHERE account_id = ?`).bind(account.id),
+        env.DB.prepare(
+          `INSERT INTO api_keys (id, account_id, key_hash, key_prefix, created_at) VALUES (?, ?, ?, ?, ?)`,
+        ).bind(newId(), account.id, await hashApiKey(env.MASTER_SECRET, key), keyPrefix(key), nowIso()),
+      ]);
+      console.log(JSON.stringify({ route: 'apikey_create', site_id: account.site_id, ms: 0, status: 200 }));
+      return jsonOk({ api_key: key, prefix: keyPrefix(key), note: 'shown ONCE — store it now; it acts only on this account/site' });
+    }
+    if (method === 'GET') {
+      const k = await env.DB.prepare(`SELECT key_prefix, created_at FROM api_keys WHERE account_id = ?`)
+        .bind(account.id)
+        .first<{ key_prefix: string; created_at: string }>();
+      return jsonOk({ api_key: null, prefix: k?.key_prefix ?? null, created_at: k?.created_at ?? null });
+    }
+    await env.DB.prepare(`DELETE FROM api_keys WHERE account_id = ?`).bind(account.id).run();
+    return jsonOk({ revoked: true });
+  }
 
   // ---- POST /api/register ----
   if (path === '/api/register' && method === 'POST') {
@@ -381,4 +418,18 @@ export async function createPasswordReset(env: Env, userId: string): Promise<{ c
 
 function snippetFor(siteKey: string, base: string): string {
   return `<script>window.STANDBY={siteKey:"${siteKey}",baseUrl:"${base}"};</script>\n<script src="${base}/widget.js" defer></script>`;
+}
+
+/** The account behind an owner session — pinned by site_id when the owner
+ *  runs several businesses on one Telegram account (premium allows that). */
+async function accountForOwner(env: Env, tgUserId: number, siteId: string | null): Promise<AccountRow> {
+  const row = siteId
+    ? await env.DB.prepare(`SELECT * FROM accounts WHERE site_id = ? AND telegram_user_id = ? ORDER BY created_at ASC LIMIT 1`)
+        .bind(siteId, tgUserId)
+        .first<AccountRow>()
+    : await env.DB.prepare(`SELECT * FROM accounts WHERE telegram_user_id = ? ORDER BY created_at ASC LIMIT 1`)
+        .bind(tgUserId)
+        .first<AccountRow>();
+  if (!row) throw new ApiError(404, 'not_found', 'no account bound to this session/site');
+  return row;
 }
