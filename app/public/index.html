@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="bn">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Standby — সাইটের ভিজিটর চ্যাট, উত্তর দিন টেলিগ্রাম থেকেই</title>
-<meta name="description" content="ভিজিটর আপনার সাইটে চ্যাট করলেই মেসেজ আপনার টেলিগ্রামে — কার্ডের নিচে রিপ্লাই করলে উত্তর হুবহু ওই ভিজিটরের স্ক্রিনে পৌঁছে যায়। ২ লাইনের কোড, নতুন কোনো অ্যাপ নেই, ফ্রি টিয়ারে চলে।">
-<meta property="og:title" content="Standby — সাইটের চ্যাট, টেলিগ্রামই আপনার ইনবক্স">
-<meta property="og:description" content="একটা script tag। ভিজিটরের কিছু লাগবে না। রিপ্লাই দিন টেলিগ্রাম থেকে — ডেলিভারি হুবহু সঠিক ভিজিটরের কাছে।">
+<title>Standby — Your website's chat, answered from Telegram</title>
+<meta name="description" content="Visitors chat on your site, messages land in your Telegram instantly, and your reply reaches exactly the right visitor in real time. Two lines of code, no new app, free tier.">
+<meta property="og:title" content="Standby — Your website's chat, answered from Telegram">
+<meta property="og:description" content="One script tag. Nothing for visitors to install. Telegram is your inbox — replies anchor to the exact visitor, every time.">
 <meta property="og:image" content="/brand/og-image.png">
 <link rel="icon" type="image/png" href="/brand/favicon.png">
 <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
@@ -28,10 +28,10 @@
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html { scroll-behavior: smooth; }
-  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Nirmala UI', 'Noto Sans Bengali', Roboto, sans-serif;
-         background: var(--bg); color: var(--body); font-size: 16px; line-height: 1.75;
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+         background: var(--bg); color: var(--body); font-size: 16px; line-height: 1.6;
          -webkit-font-smoothing: antialiased; }
-  h1, h2, h3, h4 { color: var(--ink); line-height: 1.3; letter-spacing: -.2px; }
+  h1, h2, h3, h4 { color: var(--ink); line-height: 1.25; letter-spacing: -.3px; }
   .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
   a.btn { display: inline-block; text-decoration: none; padding: 13px 24px; border-radius: 12px;
           font-weight: 700; font-size: 15px; transition: filter 120ms, transform 120ms; }
@@ -52,7 +52,7 @@
   header { position: sticky; top: 0; z-index: 50; background: rgba(255,255,255,.92);
            backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
   header .bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; }
-  header .logo img { height: 32px; width: auto; display: block; }
+  header .logo img { height: 30px; width: auto; display: block; }
   nav.main { display: flex; gap: 26px; }
   nav.main a { color: var(--body); text-decoration: none; font-size: 14.5px; font-weight: 600; }
   nav.main a:hover { color: var(--brand); }
@@ -63,12 +63,21 @@
   /* hero */
   .hero { padding: 64px 0 56px; }
   .hero .grid { display: grid; grid-template-columns: 1.05fr .95fr; gap: 48px; align-items: center; }
+  .hero .grid > *, .install .grid > * { min-width: 0; }
   .hero h1 { font-size: clamp(2rem, 4.6vw, 3.15rem); font-weight: 800; margin: 18px 0 16px; }
   .hero h1 .hl { color: var(--brand); }
   .hero p.sub { font-size: clamp(1rem, 2.2vw, 1.16rem); color: var(--body); max-width: 540px; }
   .hero .btnrow { margin-top: 28px; display: flex; gap: 12px; flex-wrap: wrap; }
   .hero .chips { margin-top: 22px; display: flex; flex-wrap: wrap; gap: 8px 18px; color: var(--muted); font-size: 13.5px; }
   .hero .chips span::before { content: "✓"; color: var(--ok); font-weight: 800; margin-right: 7px; }
+
+  /* works-with strip */
+  .stack { border-top: 1px solid var(--line); padding: 22px 0 30px; }
+  .stack .row { display: flex; align-items: center; gap: 10px 12px; flex-wrap: wrap; }
+  .stack .label { color: var(--muted); font-size: 12.5px; font-weight: 700; text-transform: uppercase;
+                  letter-spacing: .8px; margin-right: 8px; }
+  .stack .pill { border: 1px solid var(--line); background: #fff; color: var(--body); border-radius: 999px;
+                 font-size: 13px; font-weight: 600; padding: 6px 14px; }
 
   /* hero visual: browser + floating telegram */
   .shot { position: relative; }
@@ -95,7 +104,7 @@
                                  padding: 9px 14px; display: flex; justify-content: space-between; }
   .browser .chatpanel .cp-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;
                                  background: var(--bg-alt); }
-  .bub { max-width: 82%; font-size: 12px; line-height: 1.55; padding: 8px 12px; border-radius: 12px; }
+  .bub { max-width: 82%; font-size: 12px; line-height: 1.5; padding: 8px 12px; border-radius: 12px; }
   .bub.them { background: #fff; border: 1px solid var(--line); border-radius: 12px 12px 12px 3px; align-self: flex-start; }
   .bub.me { background: var(--brand); color: #fff; border-radius: 12px 12px 3px 12px; align-self: flex-end; }
   .bub.sys { font-size: 10.5px; color: var(--muted); align-self: center; background: none; padding: 0; }
@@ -134,7 +143,6 @@
   .fgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
   .fcard { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 24px 22px;
            transition: box-shadow 140ms, transform 140ms; }
-  section.alt .fcard { background: #fff; }
   .fcard:hover { box-shadow: 0 12px 34px rgba(15,23,42,.09); transform: translateY(-2px); }
   .fcard .ic { width: 44px; height: 44px; border-radius: 11px; background: var(--brand-soft);
                display: flex; align-items: center; justify-content: center; color: var(--brand-dark);
@@ -202,7 +210,7 @@
   table.cmp td.us { color: var(--ink); }
   table.cmp td.us::before { content: "✓ "; color: var(--ok); font-weight: 800; }
 
-  /* premium */
+  /* pricing */
   .plans { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; max-width: 860px; margin: 0 auto; }
   .plan { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 28px; position: relative; }
   .plan.hot { border: 2px solid var(--brand); box-shadow: 0 16px 44px rgba(27,124,247,.14); }
@@ -220,7 +228,6 @@
   /* install band */
   .install { background: linear-gradient(135deg, #0B1220 0%, #10233F 100%); color: #fff; }
   .install .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; align-items: center; }
-  .install .grid > *, .hero .grid > * { min-width: 0; }
   .install h2 { color: #fff; }
   .install p { color: #9FB0C6; }
   .install pre { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14);
@@ -313,16 +320,16 @@
       <img src="/brand/icon.png" alt="" height="30" style="height:30px;width:auto;display:block">
       <span style="font-size:20px;font-weight:800;color:var(--ink);letter-spacing:-.3px">Standby</span>
     </a>
-    <nav class="main" aria-label="প্রধান মেনু">
-      <a href="#features">ফিচার</a>
-      <a href="#how">কিভাবে কাজ করে</a>
-      <a href="#compare">তুলনা</a>
-      <a href="#premium">প্রিমিয়াম</a>
+    <nav class="main" aria-label="Main">
+      <a href="#features">Features</a>
+      <a href="#how">How it works</a>
+      <a href="#compare">Compare</a>
+      <a href="#pricing">Pricing</a>
       <a href="#faq">FAQ</a>
     </nav>
     <div class="actions">
-      <a class="login" href="/admin/">লগইন</a>
-      <a class="btn primary" href="/register/">ফ্রি শুরু করুন</a>
+      <a class="login" href="/admin/">Log in</a>
+      <a class="btn primary" href="/register/">Get started — free</a>
     </div>
   </div>
 </header>
@@ -330,18 +337,18 @@
 <div class="wrap hero">
   <div class="grid">
     <div>
-      <span class="eyebrow">টেলিগ্রাম-পাওয়ার্ড ওয়েবচ্যাট · ফ্রি টিয়ারে চলে</span>
-      <h1>সাইটের ভিজিটর চ্যাট,<br><span class="hl">উত্তর দিন টেলিগ্রাম থেকেই</span></h1>
-      <p class="sub">ভিজিটর আপনার সাইটের চ্যাট বাটনে ক্লিক করে — মেসেজ সাথে সাথে আপনার টেলিগ্রামে। কার্ডের নিচে রিপ্লাই করলেই উত্তর হুবহু ওই ভিজিটরের স্ক্রিনে পৌঁছে যায়। নতুন কোনো অ্যাপ, ইনবক্স বা লগইন শেখার ঝামেলা নেই।</p>
+      <span class="eyebrow">Powered by Telegram · Runs on Cloudflare's global edge</span>
+      <h1>Your website's chat, <span class="hl">answered from Telegram</span></h1>
+      <p class="sub">Visitors click your chat button — their message lands in your Telegram instantly. Reply under the notification and your answer reaches exactly the right visitor's screen. No new app, no second inbox to babysit.</p>
       <div class="btnrow">
-        <a class="btn primary" href="/register/">ফ্রি বিজনেস খুলুন →</a>
-        <a class="btn ghost" href="/demo/">লাইভ ডেমো দেখুন</a>
+        <a class="btn primary" href="/register/">Create your business — free →</a>
+        <a class="btn ghost" href="/demo/">See the live demo</a>
       </div>
       <div class="chips">
-        <span>২ লাইনের কোডে ইনস্টল</span>
-        <span>ভিজিটরের কিছু লাগবে না</span>
-        <span>মেসেজ কখনো হারায় না</span>
-        <span>~2 KB হালকা উইজেট</span>
+        <span>Two lines of code</span>
+        <span>Nothing for visitors to install</span>
+        <span>Messages never get lost</span>
+        <span>No credit card required</span>
       </div>
     </div>
 
@@ -349,19 +356,19 @@
       <div class="browser">
         <div class="chrome"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">bengalcoffee.com</span></div>
         <div class="shop">
-          <div class="brandline"><b>Bengal Coffee Roasters</b><small>কার্ট (1)</small></div>
-          <h4>এই সপ্তাহের বিন</h4>
+          <div class="brandline"><b>Bengal Coffee Roasters</b><small>Cart (1)</small></div>
+          <h4>This week's beans</h4>
           <div class="products"><div class="product"></div><div class="product"></div><div class="product"></div></div>
         </div>
         <div class="chatpanel">
           <div class="cp-head"><span>Standby Chat</span><span>—</span></div>
           <div class="cp-body">
-            <span class="bub sys">আজ অনলাইনে আছি · সাধারণত এক মিনিটে উত্তর</span>
-            <span class="bub them">স্বাগতম! কীভাবে সাহায্য করতে পারি?</span>
-            <span class="bub me">ঢাকার বাইরে ডেলিভারি কত দিনে হয়?</span>
-            <span class="bub them">সারাদেশে ২–৩ দিনে পৌঁছে যায় 🚚</span>
+            <span class="bub sys">Online now · usually replies within a minute</span>
+            <span class="bub them">Hi! How can we help?</span>
+            <span class="bub me">How long does delivery take outside Dhaka?</span>
+            <span class="bub them">Nationwide in 2–3 days 🚚</span>
           </div>
-          <div class="cp-input"><span class="field">মেসেজ লিখুন…</span><span class="send">পাঠান</span></div>
+          <div class="cp-input"><span class="field">Write a message…</span><span class="send">Send</span></div>
         </div>
       </div>
       <div class="tgfloat">
@@ -372,93 +379,106 @@
         <div class="tg-body">
           <div class="tgcard">
             <div class="site">🛰️ Bengal Coffee Roasters</div>
-            <div class="meta">রাফি · bengalcoffee.com/products</div>
-            <div class="txt">ঢাকার বাইরে ডেলিভারি কত দিনে হয়?</div>
+            <div class="meta">Rafi · bengalcoffee.com/products</div>
+            <div class="txt">How long does delivery take outside Dhaka?</div>
           </div>
-          <div class="tgreply">সারাদেশে ২–৩ দিনে পৌঁছে যায় 🚚</div>
+          <div class="tgreply">Nationwide in 2–3 days 🚚</div>
         </div>
-        <div class="tg-note">↩ কার্ডের নিচে রিপ্লাই = হুবহু ওই ভিজিটরের চ্যাটে</div>
+        <div class="tg-note">↩ Reply under the card → lands with that exact visitor</div>
       </div>
     </div>
   </div>
 </div>
 
+<div class="stack">
+  <div class="wrap row">
+    <span class="label">Drops into any stack</span>
+    <span class="pill">WordPress</span>
+    <span class="pill">Shopify</span>
+    <span class="pill">Webflow</span>
+    <span class="pill">Wix</span>
+    <span class="pill">Squarespace</span>
+    <span class="pill">Static HTML</span>
+    <span class="pill">React</span>
+  </div>
+</div>
+
 <div class="stats">
   <div class="wrap row">
-    <div class="item"><b>~2 KB</b><span>উইজেটের সাইজ — পেজ স্লো করে না</span></div>
-    <div class="item"><b>রিয়েল-টাইম</b><span>WebSocket পুশ, সাথে সাথে ডেলিভারি</span></div>
-    <div class="item"><b>~৫,৩০০/দিন</b><span>ফ্রি টিয়ারে কথোপকথন (মাপা লোড টেস্ট)</span></div>
-    <div class="item"><b>১২৩</b><span>অটোমেটেড টেস্ট — প্রতিটা রিলিজে</span></div>
+    <div class="item"><b>~2 KB</b><span>widget footprint — never slows your page</span></div>
+    <div class="item"><b>Real-time</b><span>WebSocket push, instant delivery</span></div>
+    <div class="item"><b>~5,300/day</b><span>conversations on the free tier (measured)</span></div>
+    <div class="item"><b>123</b><span>automated tests on every release</span></div>
   </div>
 </div>
 
 <section id="features" class="alt">
   <div class="wrap">
     <div class="sec-head">
-      <span class="eyebrow">সব ফিচার, এক নজরে</span>
-      <h2>একটা ছোট উইজেট, পেছনে পূর্ণ সিস্টেম</h2>
-      <p>ভিজিটরের সামনে শুধু একটা চ্যাট বাটন — কিন্তু বার্তা আদায়, রাউটিং, রিট্রাই, নিরাপত্তা আর রিপোর্টিং সবই বিল্ট-ইন। কিছুই আলাদা করে সেট আপ করতে হয় না।</p>
+      <span class="eyebrow">Everything included</span>
+      <h2>A tiny widget on the surface, a full platform underneath</h2>
+      <p>Visitors see one chat button — delivery, routing, retries, security and reporting are all built in. Nothing to assemble, nothing to babysit.</p>
     </div>
     <div class="fgrid">
       <div class="fcard">
         <div class="ic"><svg><use href="#i-code"/></svg></div>
-        <h3>২ লাইনে ইনস্টল</h3>
-        <p>রেজিস্ট্রেশন শেষে একটা snippet পাবেন — কপি-পেস্ট করলেই লঞ্চার বাটন আর চ্যাট প্যানেল লাইভ। WordPress, Shopify, স্ট্যাটিক HTML — যেকোনো সাইটে চলে।</p>
+        <h3>Install in two lines</h3>
+        <p>Copy the snippet from registration, paste it into your site, and the launcher is live. WordPress, Shopify, static HTML — anywhere a script tag runs.</p>
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-bolt"/></svg></div>
-        <h3>রিয়েল-টাইম চ্যাট</h3>
-        <p>WebSocket পুশে মেসেজ তাৎক্ষণিক আসে-যায়। নেটওয়ার্ক দুর্বল হলে স্মার্ট পোলিং ফলব্যাক নিজেই জেগে ওঠে — চ্যাট থেমে যায় না।</p>
+        <h3>Real-time chat</h3>
+        <p>Messages push over WebSockets the moment they're sent. On weak networks a smart polling fallback takes over seamlessly — the conversation never stalls.</p>
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-phone"/></svg></div>
-        <h3>মোবাইল-ফার্স্ট প্যানেল</h3>
-        <p>মোবাইলে চ্যাট প্যানেল ফুলস্ক্রিন হয়ে যায় — টাইপ করা, স্ক্রল করা, সব আরামদায়ক। বাটন সাইজ, শ্যাডো, অ্যানিমেশন সব টিউন করা।</p>
+        <h3>Mobile-first panel</h3>
+        <p>On small screens the panel goes fullscreen — comfortable typing, scrolling and reading throughout, with tuned button sizes, shadows and animations.</p>
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-sliders"/></svg></div>
-        <h3>আপনার ব্র্যান্ডে কাস্টমাইজ</h3>
-        <p>গ্রিটিং মেসেজ, অ্যাকসেন্ট রঙ, প্যানেলের পজিশন (বামে/ডানে) — ড্যাশবোর্ড থেকে যেভাবে চান সেভাবে। অফিস বন্ধের সময় অফলাইন আওয়ার চালু করলে ভিজিটর বার্তাটাই দেখে।</p>
+        <h3>On-brand customization</h3>
+        <p>Greeting message, accent color, panel position (left/right) — set it all from the dashboard. Offline hours show a polite notice instead of false hope.</p>
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-plane"/></svg></div>
-        <h3>টেলিগ্রামই আপনার ইনবক্স</h3>
-        <p>প্রতিটা ভিজিটর মেসেজ সুন্দর কার্ড হয়ে টেলিগ্রামে আসে — কোন সাইট, কোন পেজ, ভিজিটরের নাম/ইমেইল/ফোন (দিলে) সহ। ফোন না খুললেও নোটিফিকেশন পাবেন।</p>
+        <h3>Telegram is your inbox</h3>
+        <p>Every visitor message arrives as a clean card: which site, which page, and the visitor's name, email and phone when shared. Your phone already notifies you.</p>
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-anchor"/></svg></div>
-        <h3>রাউটিং ভুল হওয়ার পথই নেই</h3>
-        <p>আপনার রিপ্লাই সবসময় নির্দিষ্ট ওই কার্ডে অ্যাঙ্কর করা — প্রতিটা রিপ্লাই গন্তব্য সার্ভারেই ঠিক হয়। ভুল ভিজিটরকে উত্তর চলে যাওয়া কাঠামোগতভাবে অসম্ভব।</p>
+        <h3>Routing that can't misfire</h3>
+        <p>Every reply is anchored to one specific card — the destination is decided server-side. Answering the wrong visitor is structurally impossible.</p>
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-inbox"/></svg></div>
-        <h3>মেসেজ কখনো হারায় না</h3>
-        <p>আউটবক্স প্যাটার্ন: ডেলিভারি ফেইল করলে মেসেজ সেভ থেকে বারবার চেষ্টা করে (৫ মিনিট পরপর), ২৪ ঘণ্টা পর্যন্ত ধরে রাখে। নতুন মালিক ক্লেইম করলে জমে থাকা মেসেজও ডেলিভার হয়।</p>
+        <h3>Messages never get lost</h3>
+        <p>An outbox pattern holds every message until delivery is confirmed — retrying every 5 minutes, parking for 24 hours, and back-logging when a new owner claims the site.</p>
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-dash"/></svg></div>
-        <h3>ড্যাশবোর্ড টেলিগ্রামের ভেতরেই</h3>
-        <p>📊 বাটনে খোলে Telegram Mini App: চ্যাট হিস্ট্রি, সেশন খোলা/বন্ধ, গ্রাহকের নাম-ইমেইল-ফোন, রিপোর্ট। টেলিগ্রাম থেকে খুললে অটো-লগইন; ব্রাউজারে পাসওয়ার্ড গেট।</p>
+        <h3>Dashboard inside Telegram</h3>
+        <p>The 📊 button opens a Telegram Mini App: chat history, session controls, customer leads and reports. Auto-login from Telegram; a password gate in the browser.</p>
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-shield"/></svg></div>
-        <h3>স্প্যাম ও অ্যাবিউজ ব্লক</h3>
-        <p>লুকানো honeypot ফিল্ডে পা দিলে বটের মেসেজ নীরবে বাদ, প্রতি IP রেট-লিমিট, প্রতি সাইট ডেইলি কোটা — আপনার টেলিগ্রামে স্প্যামের বন্যা আসার সুযোগ নেই।</p>
+        <h3>Spam and abuse blocked</h3>
+        <p>A hidden honeypot field silently drops bots, per-IP rate limits throttle floods, and per-site daily quotas cap abuse — your Telegram stays clean.</p>
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-lock"/></svg></div>
-        <h3>নিরাপত্তা ডিফল্টভাবেই চালু</h3>
-        <p>ভিজিটর সেশন HMAC-signed HttpOnly কুকিতে, মালিকের টেলিগ্রাম আইডেন্টিটি Telegram-এর ক্রিপ্টোগ্রাফিক initData সিগনেচারে যাচাই হয়, সব সিক্রেট constant-time ম্যাচ হয়।</p>
+        <h3>Secure by default</h3>
+        <p>Visitor sessions ride in HMAC-signed HttpOnly cookies, owner identity is verified through Telegram's cryptographic initData signature, and secrets are matched in constant time.</p>
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-users"/></svg></div>
-        <h3>টিম আনসারিং <span class="tag">প্রিমিয়াম</span></h3>
-        <p>মালিক + ৯ জন সদস্য একই ইনবক্স থেকে উত্তর দিতে পারেন — প্রত্যেকে নিজের টেলিগ্রাম থেকে। সদস্যরা শুধু উত্তর দেয়; কনফিগ বা অন্য বিজনেসের কিছু দেখার অধিকার নেই।</p>
+        <h3>Team answering <span class="tag">Premium</span></h3>
+        <p>Owner + 9 teammates answer from their own Telegram accounts. Members reply only — no access to settings or any other business.</p>
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-building"/></svg></div>
-        <h3>একাধিক বিজনেস <span class="tag">প্রিমিয়াম</span></h3>
-        <p>এক অ্যাকাউন্টে একাধিক ব্যবসা চালান — প্রতিটার আলাদা উইজেট, আলাদা কনফিগ, আলাদা ইনবক্স। ওয়ার্কস্পেস সুইচিং এক ট্যাপে।</p>
+        <h3>Multiple businesses <span class="tag">Premium</span></h3>
+        <p>Run several businesses under one account — each with its own widget, config and inbox. Switch workspaces in one tap.</p>
       </div>
     </div>
   </div>
@@ -467,74 +487,70 @@
 <section id="how">
   <div class="wrap">
     <div class="sec-head">
-      <span class="eyebrow">কিভাবে কাজ করে</span>
-      <h2>রেজিস্ট্রেশন থেকে প্রথম রিপ্লাই — ৪ ধাপ</h2>
-      <p>বট বানানোর টোকেন জমা দেওয়া, সার্ভার সেট আপ, জটিল কনসোল — কিছুই নেই। সময় লাগে এক কাপ চা খাওয়ার মতো।</p>
+      <span class="eyebrow">How it works</span>
+      <h2>From signup to your first reply — four steps</h2>
+      <p>No bot tokens to file, no servers to set up, no console to learn. It takes about as long as making a coffee.</p>
     </div>
     <div class="steps4">
       <div class="step">
-        <div class="num">১</div>
-        <h3>রেজিস্ট্রেশন করুন</h3>
-        <p>বিজনেসের নাম, লোগো, একটা পাসওয়ার্ড — এই তো। সাথে সাথে site key আর আপনার user ID (sb-… দিয়ে শুরু) পেয়ে যাবেন, কপি-রেডি snippet সহ।</p>
+        <div class="num">1</div>
+        <h3>Register</h3>
+        <p>Business name, logo, one password — that's the whole signup. You instantly get your site key, your user ID (sb-…) and a copy-ready snippet.</p>
       </div>
       <div class="step">
-        <div class="num">২</div>
-        <h3>User ID বটে পাঠান</h3>
-        <p>টেলিগ্রামে <b>@standbyimbot</b>-এ আপনার user ID-টা পাঠান। আপনার চ্যাট আর বিজনেস সংযুক্ত — এখন থেকে এই বটই আপনার ইনবক্স।</p>
+        <div class="num">2</div>
+        <h3>Link your Telegram</h3>
+        <p>Send your user ID to <b>@standbyimbot</b>. Your chat is now bound to the business — from here on, this bot is your inbox.</p>
       </div>
       <div class="step">
-        <div class="num">৩</div>
-        <h3>কোড পেস্ট করুন</h3>
-        <p>সাইটের HTML-এ ২ লাইনের snippet বসান। সাথে সাথে লঞ্চার বাটন লাইভ — নতুন কিছু ডিপ্লয় বা ইনস্টল করার দরকার নেই।</p>
+        <div class="num">3</div>
+        <h3>Paste the code</h3>
+        <p>Drop the two-line snippet into your site. The launcher is live immediately — nothing to deploy, nothing to install.</p>
       </div>
       <div class="step">
-        <div class="num">৪</div>
-        <h3>চ্যাট শুরু — উত্তর টেলিগ্রামে</h3>
-        <p>ভিজিটর লিখলে কার্ড টেলিগ্রামে, আপনি কার্ডের নিচে রিপ্লাই করলে উত্তর ভিজিটরের চ্যাট প্যানেলে। Mini App থেকে হিস্ট্রি আর রিপোর্টও দেখুন।</p>
+        <div class="num">4</div>
+        <h3>Answer from Telegram</h3>
+        <p>Visitor writes → card arrives in Telegram → you reply under it → the answer lands in their panel. History and reports live in the Mini App.</p>
       </div>
     </div>
 
     <div class="flowdiagram">
-      <svg viewBox="0 0 1040 240" role="img" aria-label="মেসেজ প্রবাহ: ভিজিটর থেকে টেলিগ্রাম, রিপ্লাই ফিরে ভিজিটরে">
+      <svg viewBox="0 0 1040 240" role="img" aria-label="Message flow: visitor to Telegram, reply back to the visitor">
         <defs>
           <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0 0L10 5L0 10z" fill="#1B7CF7"/>
           </marker>
         </defs>
         <g font-family="inherit" text-anchor="middle">
-          <!-- nodes -->
           <g>
             <rect x="30" y="80" width="190" height="80" rx="14" fill="#EAF2FE" stroke="#1B7CF7"/>
-            <text x="125" y="112" font-size="15" font-weight="700" fill="#0F172A">ভিজিটর</text>
-            <text x="125" y="134" font-size="11.5" fill="#64748B">আপনার সাইটের প্যানেলে</text>
+            <text x="125" y="112" font-size="15" font-weight="700" fill="#0F172A">Visitor</text>
+            <text x="125" y="134" font-size="11.5" fill="#64748B">in your site's panel</text>
           </g>
           <g>
             <rect x="295" y="80" width="210" height="80" rx="14" fill="#FFFFFF" stroke="#CBD5E1"/>
             <text x="400" y="112" font-size="15" font-weight="700" fill="#0F172A">Standby Worker</text>
-            <text x="400" y="134" font-size="11.5" fill="#64748B">রাউটিং · আউটবক্স · নিরাপত্তা</text>
+            <text x="400" y="134" font-size="11.5" fill="#64748B">routing · outbox · security</text>
           </g>
           <g>
             <rect x="580" y="80" width="190" height="80" rx="14" fill="#17212B" stroke="#17212B"/>
-            <text x="675" y="112" font-size="15" font-weight="700" fill="#FFFFFF">আপনার টেলিগ্রাম</text>
-            <text x="675" y="134" font-size="11.5" fill="#7E93A8">@standbyimbot চ্যাটে</text>
+            <text x="675" y="112" font-size="15" font-weight="700" fill="#FFFFFF">Your Telegram</text>
+            <text x="675" y="134" font-size="11.5" fill="#7E93A8">@standbyimbot chat</text>
           </g>
           <g>
             <rect x="820" y="80" width="190" height="80" rx="14" fill="#FFFFFF" stroke="#CBD5E1"/>
-            <text x="915" y="112" font-size="15" font-weight="700" fill="#0F172A">ড্যাশবোর্ড</text>
-            <text x="915" y="134" font-size="11.5" fill="#64748B">Mini App · হিস্ট্রি · রিপোর্ট</text>
+            <text x="915" y="112" font-size="15" font-weight="700" fill="#0F172A">Dashboard</text>
+            <text x="915" y="134" font-size="11.5" fill="#64748B">Mini App · history · reports</text>
           </g>
-          <!-- forward arrows -->
           <line x1="220" y1="108" x2="290" y2="108" stroke="#1B7CF7" stroke-width="2.4" marker-end="url(#arrow)"/>
           <line x1="505" y1="108" x2="575" y2="108" stroke="#1B7CF7" stroke-width="2.4" marker-end="url(#arrow)"/>
           <line x1="770" y1="108" x2="815" y2="108" stroke="#1B7CF7" stroke-width="2.4" marker-end="url(#arrow)"/>
-          <!-- return arrow -->
           <path d="M675 160 C 675 210, 400 210, 125 160" fill="none" stroke="#1B7CF7" stroke-width="2.4"
                 stroke-dasharray="7 6" marker-end="url(#arrow)"/>
           <rect x="330" y="186" width="220" height="30" rx="15" fill="#EAF2FE" stroke="#1B7CF7"/>
-          <text x="440" y="206" font-size="12.5" font-weight="700" fill="#0E5FD8">রিপ্লাই ফিরে যায় সেই ভিজিটরের কাছে</text>
-          <!-- labels -->
-          <text x="255" y="96" font-size="11" fill="#64748B">মেসেজ</text>
-          <text x="540" y="96" font-size="11" fill="#64748B">কার্ড</text>
+          <text x="440" y="206" font-size="12.5" font-weight="700" fill="#0E5FD8">The reply returns to that exact visitor</text>
+          <text x="255" y="96" font-size="11" fill="#64748B">message</text>
+          <text x="540" y="96" font-size="11" fill="#64748B">card</text>
         </g>
       </svg>
     </div>
@@ -544,20 +560,20 @@
 <section class="alt">
   <div class="wrap">
     <div class="sec-head">
-      <span class="eyebrow">একটা রাউন্ড-ট্রিপ, দুই প্রান্তে যা দেখা যায়</span>
-      <h2>বাঁয়ে ভিজিটরের সাইট, ডানে আপনার টেলিগ্রাম</h2>
-      <p>দুই প্রান্তেই কথোপকথনের সুতো এক — ভিজিটর প্রশ্ন করে, আপনি কার্ডের নিচে উত্তর দেন, উত্তর ঠিক জায়গায় ফিরে যায়।</p>
+      <span class="eyebrow">One round-trip, both ends</span>
+      <h2>The visitor's site on the left, your Telegram on the right</h2>
+      <p>It's one conversation across both ends — the visitor asks, you answer under the card, and the answer lands in exactly the right place.</p>
     </div>
     <div class="roundtrip">
       <div class="wshot">
         <div class="cp-head">Standby Chat · bengalcoffee.com</div>
         <div class="ph-body">
-          <span class="bub them">স্বাগতম! কীভাবে সাহায্য করতে পারি?</span>
-          <span class="bub me">ঢাকার বাইরে ডেলিভারি কত দিনে হয়?</span>
-          <span class="bub them">সারাদেশে ২–৩ দিনে পৌঁছে যায় 🚚</span>
-          <span class="bub me">ধন্যবাদ! অর্ডার করছি 😊</span>
+          <span class="bub them">Hi! How can we help?</span>
+          <span class="bub me">How long does delivery take outside Dhaka?</span>
+          <span class="bub them">Nationwide in 2–3 days 🚚</span>
+          <span class="bub me">Thanks! Ordering now 😊</span>
         </div>
-        <div class="ph-note">ভিজিটরের চ্যাট প্যানেল — লাইভ, রিয়েল-টাইম</div>
+        <div class="ph-note">The visitor's chat panel — live, real-time</div>
       </div>
       <div class="phone">
         <div class="ph-head">
@@ -567,17 +583,17 @@
         <div class="ph-body">
           <div class="tgcard">
             <div class="site">🛰️ Bengal Coffee Roasters</div>
-            <div class="meta">রাফি · bengalcoffee.com/products · ✉ rafi@…</div>
-            <div class="txt">ঢাকার বাইরে ডেলিভারি কত দিনে হয়?</div>
+            <div class="meta">Rafi · bengalcoffee.com/products · ✉ rafi@…</div>
+            <div class="txt">How long does delivery take outside Dhaka?</div>
           </div>
-          <div class="tgreply">সারাদেশে ২–৩ দিনে পৌঁছে যায় 🚚</div>
+          <div class="tgreply">Nationwide in 2–3 days 🚚</div>
           <div class="tgcard" style="opacity:.85">
             <div class="site">🛰️ Bengal Coffee Roasters</div>
-            <div class="meta">রাফি · একই সেশন</div>
-            <div class="txt">ধন্যবাদ! অর্ডার করছি 😊</div>
+            <div class="meta">Rafi · same session</div>
+            <div class="txt">Thanks! Ordering now 😊</div>
           </div>
         </div>
-        <div class="ph-note">আপনার টেলিগ্রাম — কার্ড এসেছে, রিপ্লাই গেছে</div>
+        <div class="ph-note">Your Telegram — card in, reply out</div>
       </div>
     </div>
   </div>
@@ -586,30 +602,30 @@
 <section class="security">
   <div class="wrap">
     <div class="sec-head">
-      <span class="eyebrow" style="background:rgba(125,182,251,.14);color:#7DB6FB">নিরাপত্তা</span>
-      <h2>নিরাপত্তা অপশন নয়, ডিফল্ট</h2>
-      <p>প্রতিটা লেয়ারে যাচাই — বিজনেস মালিক, ভিজিটর সেশন আর মেসেজ রাউটিং তিনটাই আলাদা করে সুরক্ষিত।</p>
+      <span class="eyebrow" style="background:rgba(125,182,251,.14);color:#7DB6FB">Security</span>
+      <h2>Security is the default, not an option</h2>
+      <p>Every layer is verified — the business owner, the visitor session and message routing are each protected independently.</p>
     </div>
     <div class="secgrid">
       <div class="item">
         <div class="ic"><svg><use href="#i-lock"/></svg></div>
-        <b>মালিকের আইডেন্টিটি ক্রিপ্টোগ্রাফিক</b>
-        <span>Mini App লগইন Telegram-এর initData সিগনেচার যাচাই করে; user ID বাইন্ডিং শুধু সেই চ্যাট থেকেই সম্ভব যেখানে মালিকের ID পাঠানো হয়।</span>
+        <b>Owner identity is cryptographic</b>
+        <span>Mini App logins verify Telegram's initData signature; the user-ID binding can only be sent from the exact chat that owns it.</span>
       </div>
       <div class="item">
         <div class="ic"><svg><use href="#i-shield"/></svg></div>
-        <b>ভিজিটর সেশন সাইনড</b>
-        <span>HMAC-signed HttpOnly কুকি — ভিজিটরের চ্যাট কারও পক্ষে জাল বা ধরে নেওয়া যায় না।</span>
+        <b>Visitor sessions are signed</b>
+        <span>HMAC-signed HttpOnly cookies — no one can forge or take over a visitor's chat session.</span>
       </div>
       <div class="item">
         <div class="ic"><svg><use href="#i-anchor"/></svg></div>
-        <b>প্রতি-মালিক আইসোলেশন</b>
-        <span>রাউটিং শুধু আপনার নিজের চ্যাটেই বন্দি — এক মালিক আরেক মালিকের কথোপকথন দেখতে বা উত্তর দিতে পারে না।</span>
+        <b>Per-owner isolation</b>
+        <span>Routing is locked to your own chat — one owner can never see or answer another owner's conversations.</span>
       </div>
       <div class="item">
         <div class="ic"><svg><use href="#i-code"/></svg></div>
-        <b>সিক্রেট constant-time যাচাই</b>
-        <span>Webhook আর সেশন সিক্রেট টাইমিং-অ্যাটাক-সেফ পদ্ধতিতে মেলানো হয়; না মিললে রিকোয়েস্ট নীরবে বাদ।</span>
+        <b>Constant-time secrets</b>
+        <span>Webhook and session secrets are matched timing-attack-safe; mismatches are dropped silently.</span>
       </div>
     </div>
   </div>
@@ -618,35 +634,35 @@
 <section id="compare">
   <div class="wrap">
     <div class="sec-head">
-      <span class="eyebrow">অন্যদের সাথে তুলনা</span>
-      <h2>সাধারণ চ্যাট টুল আপনাকে যা জোর করে চায়</h2>
-      <p>সৎ তুলনা — প্রতিটা বিকল্পের নিজস্ব জায়গা আছে; কিন্তু ছোট-মাঝারি সাইটের জন্য যে খরচ আর ঝামেলা বাদ দেওয়া যায়, তা-ই Standby-র কাজ।</p>
+      <span class="eyebrow">Why Standby</span>
+      <h2>What typical chat tools force on you</h2>
+      <p>An honest comparison — every alternative has its place. For small and mid-size sites, Standby removes the cost and friction you don't need.</p>
     </div>
     <div class="tblwrap">
       <table class="cmp">
         <thead>
-          <tr><th style="width:190px">বিকল্প</th><th>যা জোর করে চায়</th><th class="us">Standby যা করে</th></tr>
+          <tr><th style="width:190px">Alternative</th><th>What it forces on you</th><th class="us">What Standby does</th></tr>
         </thead>
         <tbody>
           <tr>
-            <td>ইনবক্স টুল</td>
-            <td class="no">আরেকটা অ্যাপ খোলা রাখা, আরেকটা ইনবক্সে চোখ রাখা, সিট ভিত্তিক মাসিক বিল</td>
-            <td class="us">টেলিগ্রামই ইনবক্স — যেটা ইতিমধ্যে ইনস্টল করা, নোটিফিকেশন এর হাতেই</td>
+            <td>Inbox tools</td>
+            <td class="no">Another app to keep open, another inbox to watch, seat-based monthly bills</td>
+            <td class="us">Your Telegram — already installed, already notifying you</td>
           </tr>
           <tr>
-            <td>সরাসরি টেলিগ্রাম-লিংক উইজেট</td>
-            <td class="no">ভিজিটরের নিজের টেলিগ্রাম লাগবে, থ্রেড হারিয়ে যায়</td>
-            <td class="us">ভিজিটরের কিছুই লাগে না — প্যানেলে লিখুন, রিপ্লাই সেখানেই ফিরে আসে</td>
+            <td>Telegram-link widgets</td>
+            <td class="no">Visitors must have Telegram themselves; threads get lost</td>
+            <td class="us">Visitors need nothing — they write in the panel, replies land in the same panel</td>
           </tr>
           <tr>
-            <td>চ্যাট-টু-টেলিগ্রাম ব্রিজ</td>
-            <td class="no">মালিকের রিপ্লাই ভুল ভিজিটরে গিয়ে পড়ার ঝুঁকি</td>
-            <td class="us">প্রতিটা রিপ্লাই নির্দিষ্ট কার্ডে অ্যাঙ্করড — ভুল রাউটিং কাঠামোগতভাবে অসম্ভব</td>
+            <td>Chat-to-Telegram bridges</td>
+            <td class="no">Owner replies can broadcast to the wrong visitor</td>
+            <td class="us">Every reply anchors to one card — misrouting is structurally impossible</td>
           </tr>
           <tr>
-            <td>পূর্ণ হেল্পডেস্ক সফটওয়্যার</td>
-            <td class="no">সিট, টিকিট, শেখার মতো ড্যাশবোর্ড — ছোট সাইটের জন্য অতিরিক্ত</td>
-            <td class="us">এক Worker, এক ডেটাবেজ, শূন্য সিট — আপনার ডেটা আপনার ডেটাবেজে, চাইলে নিজেই হোস্ট করুন</td>
+            <td>Full helpdesks</td>
+            <td class="no">Seats, tickets, dashboards to learn — overkill for a small site</td>
+            <td class="us">One Worker, one database, zero seats — your data is your database, self-host if you wish</td>
           </tr>
         </tbody>
       </table>
@@ -654,41 +670,41 @@
   </div>
 </section>
 
-<section id="premium" class="alt">
+<section id="pricing" class="alt">
   <div class="wrap">
     <div class="sec-head" style="text-align:center;margin-left:auto;margin-right:auto">
-      <span class="eyebrow">প্ল্যান</span>
-      <h2>ফ্রি দিয়েই শুরু, দরকার হলে টিমে যান</h2>
-      <p>কোর ফিচার সবই ফ্রি প্ল্যানে — লুকানো কোনো পেওয়াল নেই। প্রিমিয়াম শুধু টিম আর স্কেলের জন্য।</p>
+      <span class="eyebrow">Pricing</span>
+      <h2>Start free, grow into a team</h2>
+      <p>Every core feature is on the free plan — no hidden paywalls. Premium only adds teams and scale.</p>
     </div>
     <div class="plans">
       <div class="plan">
-        <div class="pname">ফ্রি</div>
-        <div class="pprice">৳০</div>
-        <div class="pnote">যত খুশি ব্যবহার — ফ্রি টিয়ারের লিমিট পর্যন্ত</div>
+        <div class="pname">Free</div>
+        <div class="pprice">$0</div>
+        <div class="pnote">Free forever — up to the free-tier limits</div>
         <ul>
-          <li>সম্পূর্ণ উইজেট: কাস্টম গ্রিটিং, রঙ, পজিশন, অফলাইন আওয়ার</li>
-          <li>টেলিগ্রাম ইনবক্স + অ্যাঙ্করড রিপ্লাই রাউটিং</li>
-          <li>আউটবক্স রিট্রাই — মেসেজ কখনো হারায় না</li>
-          <li>Mini App ড্যাশবোর্ড: হিস্ট্রি, লিড, রিপোর্ট</li>
-          <li>স্প্যাম প্রোটেকশন + সব নিরাপত্তা লেয়ার</li>
-          <li>~৫,৩০০ কথোপকথন/দিন পর্যন্ত (মাপা সংখ্যা)</li>
+          <li>Full widget: custom greeting, accent color, position, offline hours</li>
+          <li>Telegram inbox + anchored reply routing</li>
+          <li>Outbox retries — messages never get lost</li>
+          <li>Mini App dashboard: history, leads, reports</li>
+          <li>Spam protection + every security layer</li>
+          <li>Up to ~5,300 conversations/day (measured)</li>
         </ul>
-        <a class="btn primary" href="/register/">ফ্রি বিজনেস খুলুন</a>
+        <a class="btn primary" href="/register/">Create your business</a>
       </div>
       <div class="plan hot">
-        <span class="hotbadge">প্রিমিয়াম</span>
-        <div class="pname">প্রিমিয়াম</div>
-        <div class="pprice" style="font-size:1.15rem;line-height:1.45;padding-top:10px;color:var(--brand-dark)">মূল্য ও কেনার উপায়<br>/premium/ পেজে</div>
-        <div class="pnote">প্রিপেইড কোড বা হোস্টেড চেকআউট — যেভাবে সুবিধা</div>
+        <span class="hotbadge">Premium</span>
+        <div class="pname">Premium</div>
+        <div class="pprice" style="font-size:1.15rem;line-height:1.45;padding-top:10px;color:var(--brand-dark)">Pricing &amp; checkout<br>on the /premium/ page</div>
+        <div class="pnote">Prepaid codes or hosted checkout — whatever is convenient</div>
         <ul>
-          <li>টিম আনসারিং: মালিক + ৯ সদস্য টেলিগ্রাম থেকেই উত্তর</li>
-          <li>সদস্যদের জন্য answer-only Mini App</li>
-          <li>এক অ্যাকাউন্টে একাধিক বিজনেস</li>
-          <li>ওয়ার্কস্পেস সুইচিং এক ট্যাপে</li>
-          <li>সব ফ্রি ফিচার অবশ্যই অন্তর্ভুক্ত</li>
+          <li>Team answering: owner + 9 teammates, all from Telegram</li>
+          <li>Answer-only Mini App for members</li>
+          <li>Multiple businesses per account</li>
+          <li>One-tap workspace switching</li>
+          <li>Everything in Free, of course</li>
         </ul>
-        <a class="btn dark" href="/premium/">প্রিমিয়াম দেখুন →</a>
+        <a class="btn dark" href="/premium/">See Premium →</a>
       </div>
     </div>
   </div>
@@ -697,21 +713,21 @@
 <section class="install">
   <div class="wrap grid">
     <div>
-      <span class="eyebrow" style="background:rgba(125,182,251,.14);color:#7DB6FB">ইনস্টল</span>
-      <h2 style="margin:14px 0 10px">ইনস্টল? দুই লাইন। শেষ।</h2>
-      <p style="max-width:460px">রেজিস্ট্রেশন শেষে নিচের কোডটাই আপনার নিজের site key সহ কপি-রেডি পাবেন। সাইটের <b style="color:#fff">&lt;/body&gt;</b>-এর আগে পেস্ট করুন — লঞ্চার বাটন সাথে সাথে লাইভ।</p>
+      <span class="eyebrow" style="background:rgba(125,182,251,.14);color:#7DB6FB">Install</span>
+      <h2 style="margin:14px 0 10px">Installing? Two lines. Done.</h2>
+      <p style="max-width:460px">After registration you'll get this exact snippet with your own site key. Paste it before <b style="color:#fff">&lt;/body&gt;</b> — the launcher goes live instantly.</p>
       <div style="margin-top:24px;display:flex;gap:12px;flex-wrap:wrap">
-        <a class="btn primary" href="/register/">site key নিন — ফ্রি</a>
-        <a class="btn outline" style="border:1.5px solid rgba(255,255,255,.65);color:#fff" href="/demo/">লাইভ ডেমোতে দেখুন</a>
+        <a class="btn primary" href="/register/">Get your site key — free</a>
+        <a class="btn outline" style="border:1.5px solid rgba(255,255,255,.65);color:#fff" href="/demo/">See it live first</a>
       </div>
     </div>
     <div>
       <pre>&lt;script&gt;
-  window.STANDBY = { siteKey: "আপনার-সাইট-কী",
+  window.STANDBY = { siteKey: "YOUR_SITE_KEY",
                      baseUrl: "https://try.standby.im" };
 &lt;/script&gt;
 &lt;script src="https://try.standby.im/widget.js" defer&gt;&lt;/script&gt;</pre>
-      <p class="cap">কোনো npm ইনস্টল, কোনো বিল্ড স্টেপ, কোনো অ্যাকাউন্ট ভিজিটরকে খুলতে বলা হয় না। উইজেট ~2 KB — পেজের স্পিড স্কোরে চাপ নেই।</p>
+      <p class="cap">No npm install, no build step, no account required from visitors. The widget is ~2 KB — your page speed score stays untouched.</p>
     </div>
   </div>
 </section>
@@ -719,50 +735,50 @@
 <section>
   <div class="wrap honest">
     <div class="sec-head">
-      <span class="eyebrow">খরচ কত — সৎ হিসাব</span>
-      <h2>ফ্রি টিয়ারে চলে, এবং চলবে</h2>
+      <span class="eyebrow">The honest math</span>
+      <h2>Runs on the free tier — and stays there</h2>
     </div>
-    <p>Standby সম্পূর্ণভাবে Cloudflare-এর ফ্রি টিয়ারে চলে: <b>১,০০,০০০ Worker রিকোয়েস্ট/দিন</b>, <b>৫০ লাখ D1 রো রিড + ১ লাখ রো রাইট/দিন</b>, ১,০০০ KV রাইট/দিন (আমরা KV-কে প্রায় রিড-ওনলি রাখি), আর Durable Object হাইবারনেশনের কারণে খোলা WebSocket প্রায় শূন্য খরচে থাকে।</p>
-    <p>লোড টেস্টে মাপা সংখ্যা: ফ্রি টিয়ারের বাঁধা লিমিটে পৌঁছানোর আগে <b>দিনে ~৫,৩০০টা পূর্ণ কথোপকথন বা ~১১,১০০টা ভিজিটর মেসেজ</b> (বাঁধা লিমিটটা হলো D1 রো-রাইট — ইনডেক্সও রো হিসেবে গোনা হয়; এক মেসেজে ৯ রো, এক রাউন্ড-ট্রিপে ১৯ রো, আসল রাইট পাথে মাপা)। লিমিট ছাড়লে সমাধান আর্কিটেকচার বদলানো নয় — মাসে $৫-এর একটা Cloudflare বিল লাইন। চাইলে পুরো সিস্টেমটা নিজের অ্যাকাউন্টেই হোস্ট করতে পারেন — সেলফ-হোস্টিং গাইড সহ ওপেন রিপো।</p>
+    <p>Standby runs entirely on Cloudflare's free tier: <b>100,000 Worker requests/day</b>, <b>5M D1 rows read + 100k rows written/day</b>, 1,000 KV writes/day (we keep KV read-mostly), and Durable Objects hibernation keeps open WebSockets at near-zero cost.</p>
+    <p>Measured in our load test: <b>~5,300 full conversations/day or ~11,100 visitor messages/day</b> before the binding limit kicks in (D1 rows-written — indexes bill as rows too; 9 rows per message, 19 per round-trip, measured on the real write path). Outgrow it, and the fix is one $5/month Cloudflare bill line — not a re-architecture. Prefer your own account? The whole system self-hosts: open repo, guide included.</p>
   </div>
 </section>
 
 <section id="faq" class="alt">
   <div class="wrap faq">
     <div class="sec-head">
-      <span class="eyebrow">সাধারণ জিজ্ঞাসা</span>
-      <h2>যা মানুষ সবচেয়ে বেশি জানতে চায়</h2>
+      <span class="eyebrow">FAQ</span>
+      <h2>Questions everyone asks first</h2>
     </div>
     <details>
-      <summary>ভিজিটরের কি টেলিগ্রাম অ্যাকাউন্ট লাগবে?</summary>
-      <p>একেবারেই না। ভিজিটর শুধু আপনার সাইটের চ্যাট প্যানেলে লিখবে — নাম/ইমেইল/ফোন দিলে সেটা ঐচ্ছিক। টেলিগ্রাম শুধু আপনার দিকে লাগে, উত্তর দেওয়ার জন্য।</p>
+      <summary>Do visitors need a Telegram account?</summary>
+      <p>Not at all. Visitors just type into your site's chat panel — name, email and phone are optional. Telegram is only on your side, for answering.</p>
     </details>
     <details>
-      <summary>আমার টেলিগ্রাম কিভাবে বিজনেসের সাথে সংযুক্ত হয়?</summary>
-      <p>রেজিস্ট্রেশন শেষে আপনি একটা user ID পাবেন (sb-… দিয়ে শুরু)। সেটা @standbyimbot-এ পাঠালেই আপনার চ্যাট বিজনেসের সাথে বাইন্ড হয়। বাইন্ডিং শুধু সেই ব্যক্তিই করতে পারে যার কাছে ওই user ID আসলেই যায় — হাইজ্যাক করা প্রায় অসম্ভব।</p>
+      <summary>How does my Telegram get linked to the business?</summary>
+      <p>Registration gives you a user ID (sb-…). Send it to @standbyimbot and your chat is bound to the business. Only the person who actually receives that ID can bind it — hijacking is practically impossible.</p>
     </details>
     <details>
-      <summary>আমি অফলাইনে থাকলে ভিজিটরের মেসেজের কী হয়?</summary>
-      <p>মেসেজ হারায় না। আউটবক্স প্যাটার্নে প্রতিটা মেসেজ ডেলিভারি নিশ্চিত না হওয়া পর্যন্ত সেভ থাকে — ৫ মিনিট পরপর চেষ্টা, ২৪ ঘণ্টা পর্যন্ত ধরে রাখা। আবার অফিস-আওয়ার কনফিগ চালু করলে বন্ধ সময়ে ভিজিটর "অফলাইন" বার্তাটাই দেখে, ভুল আশা জাগে না।</p>
+      <summary>What happens to messages while I'm offline?</summary>
+      <p>Nothing gets lost. The outbox keeps every message until delivery is confirmed — retrying every 5 minutes and holding for 24 hours. Turn on offline hours and visitors see a polite notice instead of false hope.</p>
     </details>
     <details>
-      <summary>সত্যি কি বিনামূল্যে? লুকানো খরচ কোথায়?</summary>
-      <p>কোর সবকিছু ফ্রি — বিজ্ঞাপন নেই, ভিজিটরের ডেটা বিক্রি নেই। ফ্রি টিয়ারে দিনে ~৫,৩০০ পূর্ণ কথোপকথন পর্যন্ত মাপা হয়েছে; লিমিট ছাড়লে Cloudflare-এর পেইড প্ল্যান মাসে $৫। টিম আনসারিং আর মাল্টি-বিজনেস চাইলে প্রিমিয়াম — মূল্য /premium/ পেজে দেখুন।</p>
+      <summary>Is it really free? Where's the catch?</summary>
+      <p>Everything core is free — no ads, no selling visitor data. The free tier handles ~5,300 full conversations/day (measured); beyond it, Cloudflare's paid plan is $5/month. Team answering and multi-business are Premium — pricing is on the /premium/ page.</p>
     </details>
     <details>
-      <summary>নিজের সার্ভারে হোস্ট করা যাবে?</summary>
-      <p>হ্যাঁ। পুরো অ্যাপটা একটা Cloudflare Worker (D1 + Durable Objects) — ওপেন রিপোসহ সেলফ-হোস্টিং গাইড আছে। নিজের অ্যাকাউন্টে ডিপ্লয় করলে ডেটা ও লিমিট দুটোই আপনার হাতে।</p>
+      <summary>Can I host it on my own infrastructure?</summary>
+      <p>Yes. The whole app is one Cloudflare Worker (D1 + Durable Objects) with an open repo and a self-hosting guide. Deploy to your own account and both the data and the limits are yours.</p>
     </details>
   </div>
 </section>
 
 <section class="final">
   <div class="wrap">
-    <h2>আজই টেলিগ্রামকে সাইটের ইনবক্স বানান</h2>
-    <p>রেজিস্ট্রেশন দুই মিনিটের কম। প্রথম ভিজিটর মেসেজ আসা মাত্রই বুঝবেন — এটাই চ্যাট সাপোর্টের সবচেয়ে সহজ রূপ।</p>
+    <h2>Make Telegram your site's inbox today</h2>
+    <p>Registration takes under two minutes. Your first visitor message will show you what support should have felt like all along.</p>
     <div class="row">
-      <a class="btn light" href="/register/">ফ্রি বিজনেস খুলুন →</a>
-      <a class="btn outline" href="/demo/">আগে ডেমো দেখি</a>
+      <a class="btn light" href="/register/">Create your business — free →</a>
+      <a class="btn outline" href="/demo/">See the demo first</a>
     </div>
   </div>
 </section>
@@ -772,25 +788,25 @@
     <div class="cols">
       <div>
         <img src="/brand/wordmark-white.png" alt="Standby">
-        <p class="tag">ওয়েবসাইটের ভিজিটর চ্যাট — উত্তর দিন টেলিগ্রাম থেকেই। ফ্রি টিয়ারে চলে, সেলফ-হোস্টেবল, ওপেন রিপো।</p>
+        <p class="tag">Your website's visitor chat — answered from Telegram. Free tier, self-hostable, open repo.</p>
       </div>
       <div class="links">
         <div>
-          <b>শুরু করুন</b>
-          <a href="/register/">ফ্রি রেজিস্ট্রেশন</a>
-          <a href="/demo/">লাইভ ডেমো</a>
-          <a href="/premium/">প্রিমিয়াম</a>
+          <b>Get started</b>
+          <a href="/register/">Free registration</a>
+          <a href="/demo/">Live demo</a>
+          <a href="/premium/">Premium</a>
         </div>
         <div>
-          <b>ব্যবহার</b>
-          <a href="/mini/">Mini App ড্যাশবোর্ড</a>
-          <a href="/admin/">ওয়েব ড্যাশবোর্ড</a>
-          <a href="/reset/">পাসওয়ার্ড রিসেট</a>
+          <b>Use</b>
+          <a href="/mini/">Mini App dashboard</a>
+          <a href="/admin/">Web dashboard</a>
+          <a href="/reset/">Password reset</a>
         </div>
       </div>
     </div>
     <div class="base">
-      <span>© 2026 Standby · Cloudflare free tier-এ চলে · ১২৩ অটোমেটেড টেস্টে প্রতিটা রিলিজ</span>
+      <span>© 2026 Standby · Runs on Cloudflare's free tier · Every release passes 123 automated tests</span>
       <span>@standbyimbot</span>
     </div>
   </div>

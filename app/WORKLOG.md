@@ -240,3 +240,13 @@ The Deferred list's last line: "the webhook that auto-upgrades is deployed; what
 - ✅ Responsive: 3→2→1 column collapses, nav hidden ≤860px, floating card hidden on small screens, tables scroll inside `overflow-x:auto` wrappers. Verified in a headless browser at 1280px and 375px: `scrollWidth == clientWidth` (375) after fixing an install-band grid blowout (`min-width: 0` on grid items — a `white-space: pre` code block was pushing the track to 551px).
 - ✅ Asset gotcha discovered: `wordmark-color.png`'s text half is **white** (built for dark backgrounds) — invisible on the white header. Header now uses `icon.png` + styled HTML text; the white wordmark stays in the navy footer.
 - ✅ No code-path changes — 123 tests and L1–L7 budgets untouched; deployed and verified live (https://try.standby.im/).
+
+## Pass 14 — international SaaS landing, English (2026-12-26)
+
+"সব হবে ইংরেজিতে, একটা ইন্টারন্যাশনাল সাস প্ল্যাটফর্মের মত করে" — full rewrite of `public/index.html` in English (`lang="en"`), styled as an international SaaS platform. Same verified facts, sharper packaging:
+
+- ✅ Structure kept from Pass 13 (it proved out visually) and elevated: sticky header + nav (Features / How it works / Compare / Pricing / FAQ, Log in, "Get started — free") → hero → **new "Drops into any stack" pills strip** (WordPress / Shopify / Webflow / Wix / Squarespace / Static HTML / React — honest: a script tag runs on all of them) → navy stats strip → 12 feature cards → 4-step how-it-works + SVG flow diagram → side-by-side round-trip mock → dark security band → ✓/✗ comparison table → pricing (Free $0 vs Premium → `/premium/`, no invented price) → 2-line install band with the real snippet → free-tier honesty → FAQ → gradient final CTA → footer.
+- ✅ Copy translated to international SaaS tone (benefit-led, no fluff); all measured numbers carried over unchanged (~2 KB widget, WebSocket push, ~5,300 conversations/day, 9 rows/message, 19 rows/round-trip, 100k/5M/100k free-tier limits, 123 tests, $5/month escape hatch). No fake logos, testimonials or uptime claims.
+- ✅ Hero chips adjusted for the SaaS convention ("No credit card required" replaces the 2 KB chip — the stat lives in the strip); line-height tightened to 1.6 for Latin text; `lang="en"` + English meta/OG.
+- ✅ Verified headless at 1280px (`scrollWidth == clientWidth`, 1280) and 375px (375 == 375, no overflow); the Pass 13 `min-width: 0` grid fix is carried in the CSS so the install band can't blow out. Full-page screenshots inspected for both widths.
+- ✅ No code-path changes — static page only; 123 tests and L1–L7 budgets untouched; deployed and verified live (https://try.standby.im/).
