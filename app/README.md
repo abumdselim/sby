@@ -46,13 +46,13 @@ app/
     premium/                 premium checkout page (Buy button → the provider link; graceful fallback until wired)
     demo/                    live demo — a fake client site with the widget embedded exactly as a customer installs it
     mini/                    Telegram Mini App dashboard (Telegram initData auto-login + password gate, member mode, Team tab)
-    widget.js                embed loader (one script tag)
-    widget/                  iframe chat app (vanilla JS, optional lead details, photo attach + lightbox, voice recorder, PDF attach, audio/file bubbles)
+    widget.js                embed loader (chat-bubble icon, spring open/close animation, one script tag)
+    widget/                  iframe chat app (vanilla JS, optional lead details, photo attach + lightbox, voice recorder, PDF attach, audio/file bubbles, typing indicator, Supported-by footer)
     install/                 "Install with AI" page (prompt generator + MCP config)
     llms.txt                 agent-readable product map
     admin/                   dashboard SPA (hash routing, vanilla JS)
     index.html               landing (international SaaS, English) · 404.html
-  tests/                     vitest suite, in-Workers runtime (157 tests incl. the load test)
+  tests/                     vitest suite, in-Workers runtime (163 tests incl. the load test)
   WORKLOG.md                 phase-by-phase build log (P0–P7 + passes 2–12)
   docs/                      getting-started · self-hosting · customizing · telegram-best-practices · api · troubleshooting · launch-runbook
 ```

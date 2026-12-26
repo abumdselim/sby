@@ -131,6 +131,23 @@ export class SessionRoom extends DurableObject {
   }
 
   // ---- fan-out API (called by the Worker over a stub) ----
+
+  /** Ephemeral typing broadcast (Pass 20): a frame to live sockets only —
+   *  never stored in the event log (that log is the durable owner-message
+   *  ledger; typing is presence, and presence dies with the socket — a
+   * reconnect catches up on MESSAGES, never on typing). Zero D1, zero
+   * storage: this call cannot cost a write anywhere. */
+  async pushTyping(): Promise<void> {
+    const frame = JSON.stringify({ type: 'typing' });
+    for (const ws of this.ctx.getWebSockets('session')) {
+      try {
+        ws.send(frame);
+      } catch {
+        // dead socket; close handler cleans up
+      }
+    }
+  }
+
   async pushOwnerMessage(
     text: string,
     messageId: string,

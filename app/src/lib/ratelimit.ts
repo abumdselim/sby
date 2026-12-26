@@ -72,6 +72,7 @@ export interface RateLimiter {
 export interface RoomApi extends RateLimiter {
   cooldownCheck(limit: number, windowMs: number): Promise<RateResult>;
   pushOwnerMessage(text: string, messageId: string, telegramMessageId: number | null, media?: MediaRef | null): Promise<void>;
+  pushTyping(): Promise<void>; // ephemeral presence broadcast (Pass 20)
   eventsAfter(seq: number): Promise<Array<{ type: string; text: string; seq: number; media?: MediaRef | null }>>;
 }
 

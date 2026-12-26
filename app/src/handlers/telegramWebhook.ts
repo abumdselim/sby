@@ -811,6 +811,14 @@ async function storeOwnerMedia(
   const m = args.media;
   let stored: { id: string; w: number; h: number; kind: 'photo' | 'voice' | 'file'; name: string | null; dur: number | null } | null = null;
 
+  // Genuine typing signal (Pass 20): media replies take real work (getFile →
+  // download → KV) — the visitor's widget shows the typing indicator for
+  // exactly the duration that work is in flight, then the message lands.
+  // Telegram's Bot API never tells bots when a user starts typing, so this
+  // is the only honest "typing from the Telegram side" there can be.
+  const roomStub = env.SESSION_ROOM.get(env.SESSION_ROOM.idFromName(args.sessionId)) as unknown as OwnerPusher;
+  await roomStub.pushTyping().catch(() => undefined);
+
   const d = await downloadTelegramFile(args.token, m.fileId);
   if (d.ok && d.bytes && d.bytes.byteLength <= MEDIA_MAX_BYTES) {
     const mime = sniffForKind(d.bytes, m.kind);

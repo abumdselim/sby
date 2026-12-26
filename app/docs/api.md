@@ -236,6 +236,23 @@ when `GET /admin/api/session` reports more than one workspace:
 - The response mirrors the session shape (role, site_id, business_name,
   member_name, workspaces) so the client enters the new workspace directly.
 
+## Typing presence (Pass 20)
+
+### `POST /admin/api/typing`
+The Mini App calls this while an owner or team member types a reply
+(throttled client-side to 1 req / 1.5 s). Broadcasts an ephemeral
+`{type:"typing"}` frame to that session's live widget sockets — the visitor
+sees the three-dot indicator while the answer is being composed, and while
+an owner's voice/photo/PDF reply is being downloaded from Telegram (a
+genuine in-flight signal). Body: `{site_id, session_id}` (session must
+belong to that site — 404 otherwise, same as every admin route). The rate
+window (30/min per session in the SessionRoom DO) throttles to
+`{typing:false, throttled:true}`, never an error: presence is best-effort.
+Zero D1 writes — typing never lands in the event log or any table; a
+reconnect catches up on messages, never on typing. Telegram's Bot API never
+tells bots when a user starts typing, so the Mini App keystrokes and the
+media-download window are the only honest typing signals there can be.
+
 ## Operational
 
 - `GET /api/health` → `{ "ok": true, "db": true, "ts": "…" }` — point any

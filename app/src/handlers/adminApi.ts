@@ -25,7 +25,7 @@ import {
 import { hmacHex, sealSecret, openSecret, redactToken, timingSafeEqual, ipHash, hashPassword, verifyPassword } from '../lib/crypto';
 import { callBotApi, setWebhookWithSecret, getBotUsername, deleteWebhook } from '../lib/telegram';
 import { checkLimits } from '../lib/ratelimit';
-import type { RateLimiter, OwnerPusher } from '../lib/ratelimit';
+import type { RateLimiter, OwnerPusher, RoomApi } from '../lib/ratelimit';
 import { MAX_ATTEMPTS } from '../lib/outbox';
 import { attemptPendingRow, type PendingRowWithSite } from './scheduled';
 import { lookupConfig } from './chatApi';
@@ -888,6 +888,33 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
       env.DB.prepare(`DELETE FROM password_resets WHERE user_id = ?`).bind(acct.user_id),
     ]);
     return jsonOk({ changed: true });
+  }
+
+  // ---- typing presence (Pass 20) ----
+  // POST /admin/api/typing {site_id, session_id} — an owner or team member
+  // is composing a reply in the Mini App. Broadcasts an ephemeral 'typing'
+  // frame to that session's live widget sockets: the visitor sees the
+  // three-dot indicator while the answer is being written. Zero D1 writes
+  // (the frame never lands in the event log); the ONE DO call both
+  // rate-limits (30/min — the Mini App client throttles to ~1 req / 1.5 s)
+  // and broadcasts. Sessions are verified: a session id that doesn't belong
+  // to this site gets the same 404 as everything else — never an oracle.
+  if (head === 'typing' && method === 'POST') {
+    const body = (await request.json().catch(() => null)) as { site_id?: string; session_id?: string } | null;
+    const site = await requireOwnedSite(request, env, body?.site_id ?? '');
+    const sessionId = body?.session_id ?? '';
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(sessionId)) throw new ApiError(400, 'bad_request', 'bad session id');
+
+    const sess = await env.DB.prepare(`SELECT id FROM sessions WHERE id = ? AND site_id = ?`)
+      .bind(sessionId, site.id)
+      .first<{ id: string }>();
+    if (!sess) throw new ApiError(404, 'not_found', 'no such session');
+
+    const room = env.SESSION_ROOM.get(env.SESSION_ROOM.idFromName(sessionId)) as unknown as RoomApi;
+    const rl = await room.rateLimit('typing', 30, 60_000);
+    if (!rl.allowed) return jsonOk({ typing: false, throttled: true }); // presence is best-effort
+    await room.pushTyping();
+    return jsonOk({ typing: true });
   }
 
   // POST /admin/api/redeem {site_id, code} — premium upgrade with an

@@ -26,13 +26,14 @@
   }
   #messages[aria-busy="true"] { opacity: .6; }
   .msg { max-width: 78%; padding: 9px 12px; border-radius: 12px; font-size: 14px; line-height: 1.45;
-         animation: msg-in var(--dur-msg) ease-out; word-wrap: break-word; }
-  @keyframes msg-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+         animation: msg-in var(--dur-msg) cubic-bezier(.2,.8,.3,1); word-wrap: break-word; }
+  @keyframes msg-in { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
   .msg.pending { opacity: .6; }
   .msg.visitor { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 4px; }
   .msg.owner { align-self: flex-start; background: var(--card); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
   .msg.system { align-self: center; background: transparent; color: var(--muted); font-size: 12px; text-align: center; }
   .msg .meta { font-size: 10px; margin-top: 3px; opacity: .75; display: flex; gap: 4px; justify-content: flex-end; }
+  .meta span.read { color: var(--accent); font-weight: 600; }
   .chips { display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 14px 0; }
   .chip { border: 1px solid var(--accent); color: var(--accent); background: transparent; border-radius: 999px;
           font-size: 12px; padding: 6px 12px; cursor: pointer; transition: background var(--dur-hover); }
@@ -92,8 +93,23 @@
   #reconnecting { display: none; text-align: center; font-size: 12px; color: var(--muted); padding: 6px;
                   animation: fade 160ms ease; }
   @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+  #typing { display: none; align-items: center; gap: 3px; padding: 5px 14px 2px; font-size: 12px;
+            color: var(--muted); animation: fade 160ms ease; }
+  #typing.on { display: flex; }
+  #typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted);
+              animation: tbounce 1.2s infinite; display: inline-block; }
+  #typing i:nth-child(2) { animation-delay: .18s; }
+  #typing i:nth-child(3) { animation-delay: .36s; }
+  @keyframes tbounce { 0%, 60%, 100% { transform: none; opacity: .5; } 30% { transform: translateY(-4px); opacity: 1; } }
+  #brandbar { display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 10.5px;
+              color: var(--muted); padding: 5px 8px calc(5px + env(safe-area-inset-bottom));
+              border-top: 1px solid var(--border); background: var(--card); }
+  #brandbar img { width: 12px; height: 12px; border-radius: 3px; }
+  #brandbar a { text-decoration: none; display: inline-flex; align-items: center; gap: 3px; color: inherit; }
+  #brandbar b { font-weight: 700; color: var(--text); }
   @media (prefers-reduced-motion: reduce) {
     .msg { animation: none; transition: opacity 80ms; }
+    #typing i { animation: none; }
   }
 </style>
 </head>
@@ -130,7 +146,9 @@
            style="position:absolute;left:-9999px;top:-9999px" aria-hidden="true">
     <button id="send" type="submit" aria-label="Send">➤</button>
   </form>
+  <div id="typing" role="status" aria-label="The other side is typing"><i></i><i></i><i></i>&nbsp;typing…</div>
   <div id="rectime" role="status">● Recording — tap 🎙 again to send</div>
+  <div id="brandbar">Supported by <a href="https://try.standby.im" target="_blank" rel="noopener"><img src="/brand/icon.png" alt=""> <b>Standby.im</b></a></div>
 </div>
 <div id="lightbox" role="dialog" aria-label="Photo preview"><img id="lightbox-img" alt="Photo preview"></div>
 <script src="./app.js" defer></script>

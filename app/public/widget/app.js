@@ -36,6 +36,7 @@
     pickFile: document.getElementById('pick-file'),
     mic: document.getElementById('mic'),
     rectime: document.getElementById('rectime'),
+    typingEl: document.getElementById('typing'),
     lightbox: document.getElementById('lightbox'),
     lightboxImg: document.getElementById('lightbox-img'),
   };
@@ -51,6 +52,7 @@
     pollTimer: null,
     pollDelay: 5000,
     lead: { name: null, email: null, phone: null }, // optional contact details
+    typingTimer: null, // typing-indicator auto-hide (presence is ephemeral)
   };
 
   document.documentElement.style.setProperty('--accent', state.accent);
@@ -171,10 +173,23 @@
 
   function styleReadMarks() {
     el.messages.querySelectorAll('.msg.visitor .meta span').forEach(function (s) {
-      if ((s.textContent || '').indexOf('✓✓') >= 0) {
-        s.style.color = s.textContent.indexOf('read') >= 0 ? '' : 'inherit';
-      }
+      if ((s.textContent || '').indexOf('✓✓') >= 0) s.classList.add('read');
     });
+  }
+
+  // ---- typing indicator (Pass 20) ----
+  // Server pushes {type:'typing'} over the live WS: while the owner (or a
+  // member) composes a reply in the Mini App, and while an owner's media
+  // reply is genuinely being downloaded/processed. Presence is ephemeral:
+  // auto-hide after 4 s of silence, and any owner message clears it.
+  function showTyping() {
+    el.typingEl.classList.add('on');
+    clearTimeout(state.typingTimer);
+    state.typingTimer = setTimeout(hideTyping, 4000);
+  }
+  function hideTyping() {
+    el.typingEl.classList.remove('on');
+    clearTimeout(state.typingTimer);
   }
 
   function systemLine(text) {
@@ -552,21 +567,30 @@
   });
 
   // ---- WebSocket transport (hibernating DO) ----
+  // Reconnect policy (Pass 20): retry forever with capped exponential
+  // backoff (1s → 15s) — a DO hiccup must not demote the session to
+  // polling for the rest of the page's life; the poll stays as the safety
+  // net at all times. Retries reset on a successful hello. The reconnect
+  // chip shows only during the first two attempts (after that it's noise).
   function connectWs() {
     if (state.ws && (state.ws.readyState === 0 || state.ws.readyState === 1)) return;
-    if (!state.sessionId || state.wsRetries >= 2) return; // permanent poll fallback
+    if (!state.sessionId) return;
     try {
       var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
       var ws = new WebSocket(proto + '//' + location.host + '/api/ws?session_id=' +
         encodeURIComponent(state.sessionId) + '&site_key=' + encodeURIComponent(siteKey));
       state.ws = ws;
-      el.reconnecting.style.display = 'none';
       ws.onmessage = function (ev) {
         var f = {};
         try { f = JSON.parse(ev.data); } catch (e) { return; }
         if (f.type === 'hello') {
+          state.wsRetries = 0; // live again
+          el.reconnecting.style.display = 'none';
           (f.events || []).forEach(function (e2) { applyEvent(e2); });
+        } else if (f.type === 'typing') {
+          showTyping();
         } else if (f.type === 'owner_message') {
+          hideTyping();
           applyEvent(f);
           resetPoll();
         }
@@ -574,10 +598,9 @@
       ws.onclose = function () {
         state.ws = null;
         state.wsRetries++;
-        if (state.wsRetries < 3) {
-          el.reconnecting.style.display = 'block';
-          setTimeout(connectWs, 1000 * state.wsRetries);
-        }
+        var wait = Math.min(1000 * Math.pow(2, state.wsRetries - 1), 15000);
+        if (state.wsRetries <= 2) el.reconnecting.style.display = 'block';
+        setTimeout(connectWs, wait);
         resetPoll();
       };
       ws.onerror = function () { try { ws.close(); } catch (e) {} };
@@ -588,13 +611,14 @@
         else clearInterval(ping);
       }, 30000);
     } catch (e) {
-      state.wsRetries = 3;
+      // Constructors don't throw in practice; nothing to fall back to here.
     }
   }
 
   function applyEvent(ev) {
     if (ev.seq && ev.seq <= state.lastSeq) return; // exactly-once by seq
     if (ev.seq) state.lastSeq = ev.seq;
+    hideTyping(); // any replayed owner message clears stale presence
     addMsg({
       id: ev.message_id || null,
       role: 'owner',
@@ -640,7 +664,10 @@
       });
   }
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden && state.sessionId) { poll(); } // immediate catch-up on show
+    if (!document.hidden && state.sessionId) {
+      poll(); // immediate catch-up on show
+      connectWs(); // and reattempt the live transport right away
+    }
   });
 
   el.close.addEventListener('click', function () {

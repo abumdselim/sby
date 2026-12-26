@@ -603,6 +603,20 @@
         }).catch(function () { input.value = text; });
       };
       document.getElementById('replysend').addEventListener('click', send);
+      // Typing presence (Pass 20): each burst of keystrokes in the reply box
+      // pings the session room → the visitor's widget shows "typing…" live.
+      // Throttled to one request / 1.5 s while composing (server caps 30/min).
+      var lastTyping = 0;
+      document.getElementById('replytext').addEventListener('input', function () {
+        var now = Date.now();
+        if (now - lastTyping < 1500) return;
+        lastTyping = now;
+        api('/admin/api/typing', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ site_id: state.siteId, session_id: sid }),
+        }).catch(function () {});
+      });
       document.getElementById('replytext').addEventListener('keydown', function (e) {
         if (e.key === 'Enter') send();
       });

@@ -19,6 +19,12 @@ Telegram only renders a true voice note (with waveform) for Opus-in-OGG audio. F
 **My voice/photo/PDF reply didn't reach the visitor.**
 Same rules as text replies: it must be sent **directly under the customer's notification card**. Large files over 2 MB can't ride through — the visitor gets the caption text with an emoji marker (📷 / 🎙 / 📎) and you can re-send the content another way. A PDF under 2 MB arrives as a tappable file card in their chat window.
 
+**When does the visitor see "typing…" under my reply?**
+While you compose in the Mini App's reply box, and while a voice/photo/PDF reply is still being fetched from Telegram — those are the genuine signals Standby broadcasts. One honest limitation: Telegram's Bot API never tells bots when a user starts typing, so a reply typed in the Telegram app itself can't light the indicator before it lands — it appears the moment it arrives (sub-second over the live socket), which is what "instant" costs there. Everything else in the panel is real-time: WebSocket push with reconnect, and the poll as a safety net.
+
+**Why did the panel take a moment to open the FIRST time?**
+The chat app (iframe) mounts on first open and connects its live socket then — a fresh page load is one round-trip. Reopening is instant: the panel stays mounted in the background (state, socket and scroll intact), so hide/show is pure animation, no reload ever happens.
+
 **I replied in Telegram but the visitor didn't get it.**
 You must reply **directly under the customer's notification card** (the “↩ Reply under this notification” hint marks it). A bare message typed into the chat goes nowhere — by design, so replies can never be broadcast to the wrong visitor. If you forwarded or deleted the card, the bot will tell you it couldn't match the reply.
 
