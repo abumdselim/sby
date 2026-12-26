@@ -51,7 +51,7 @@
   /* header */
   header { position: sticky; top: 0; z-index: 50; background: rgba(255,255,255,.92);
            backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
-  header .bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; }
+  header .bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 14px; padding-bottom: 14px; }
   header .logo img { height: 30px; width: auto; display: block; }
   nav.main { display: flex; gap: 26px; }
   nav.main a { color: var(--body); text-decoration: none; font-size: 15px; font-weight: 700; }
@@ -59,9 +59,17 @@
   header .actions { display: flex; gap: 12px; align-items: center; }
   header .actions .login { color: var(--body); text-decoration: none; font-size: 15px; font-weight: 700; }
   header .actions a.btn { padding: 10px 20px; font-size: 14.5px; border-radius: 10px; }
+  .navtoggle { display: none; background: #fff; border: 1.5px solid var(--line); border-radius: 10px;
+               width: 42px; height: 42px; align-items: center; justify-content: center; cursor: pointer;
+               color: var(--ink); padding: 0; flex: 0 0 auto; }
+  .navtoggle svg { width: 20px; height: 20px; display: block; }
+  .navtoggle .ic-x { display: none; }
+  .navtoggle[aria-expanded="true"] .ic-bars { display: none; }
+  .navtoggle[aria-expanded="true"] .ic-x { display: block; }
+  .mobilenav { display: none; }
 
   /* hero */
-  .hero { padding: 64px 0 56px; }
+  .hero { padding-top: 64px; padding-bottom: 56px; }
   .hero .grid { display: grid; grid-template-columns: 1.05fr .95fr; gap: 48px; align-items: center; }
   .hero .grid > *, .install .grid > * { min-width: 0; }
   .hero h1 { font-size: clamp(2.5rem, 6vw, 4rem); font-weight: 800; margin: 20px 0 18px; }
@@ -285,6 +293,13 @@
   @media (max-width: 860px) {
     .fgrid { grid-template-columns: repeat(2, 1fr); }
     nav.main { display: none; }
+    .navtoggle { display: flex; }
+    .mobilenav { background: #fff; border-top: 1px solid var(--line); }
+    .mobilenav.open { display: block; }
+    .mobilenav a { display: block; padding: 15px 24px; color: var(--ink); text-decoration: none;
+                   font-weight: 700; font-size: 17px; border-bottom: 1px solid var(--line); }
+    .mobilenav a.cta { background: var(--brand); color: #fff; text-align: center; margin: 14px 24px 18px;
+                       border-radius: 12px; border-bottom: 0; padding: 14px 0; font-size: 16px; }
     .roundtrip { grid-template-columns: 1fr; }
     .tgfloat { display: none; }
   }
@@ -293,7 +308,7 @@
     .fgrid, .steps4, .secgrid, .mathgrid { grid-template-columns: 1fr; }
     .stats .row { grid-template-columns: repeat(2, 1fr); }
     .plans { grid-template-columns: 1fr; }
-    header .actions .login { display: none; }
+    header .actions .login, header .actions a.btn { display: none; }
     .browser .products { grid-template-columns: repeat(2, 1fr); }
   }
 </style>
@@ -332,8 +347,21 @@
     <div class="actions">
       <a class="login" href="/admin/">Log in</a>
       <a class="btn primary" href="/register/">Get started — free</a>
+      <button class="navtoggle" id="navtoggle" aria-expanded="false" aria-controls="mobilenav" aria-label="Menu">
+        <svg class="ic-bars" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        <svg class="ic-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
     </div>
   </div>
+  <nav class="mobilenav" id="mobilenav" aria-label="Mobile">
+    <a href="#features">Features</a>
+    <a href="#how">How it works</a>
+    <a href="#compare">Compare</a>
+    <a href="#pricing">Pricing</a>
+    <a href="#faq">FAQ</a>
+    <a href="/admin/">Log in</a>
+    <a class="cta" href="/register/">Get started — free</a>
+  </nav>
 </header>
 
 <div class="wrap hero">
@@ -827,5 +855,17 @@
     </div>
   </div>
 </footer>
+<script>
+  (function () {
+    var t = document.getElementById('navtoggle'), m = document.getElementById('mobilenav');
+    t.addEventListener('click', function () {
+      var open = m.classList.toggle('open');
+      t.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    m.addEventListener('click', function (e) {
+      if (e.target.closest('a')) { m.classList.remove('open'); t.setAttribute('aria-expanded', 'false'); }
+    });
+  })();
+</script>
 </body>
 </html>

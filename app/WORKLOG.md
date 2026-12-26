@@ -259,3 +259,11 @@ The Deferred list's last line: "the webhook that auto-upgrades is deployed; what
 - ✅ Copy cut to one line per item, nothing dropped: 12 feature cards, 4 steps, security items, comparison cells, plan lists, FAQ answers — all shortened; section subheads are one sentence.
 - ✅ Honesty section became 3 scannable cards (Free tier · ~5,300/day measured · $5/mo escape hatch) with the same numbers; all visuals kept (hero browser+Telegram mock, stack pills, flow diagram, side-by-side round-trip, snippet, comparison table).
 - ✅ Verified headless at 1280px and 375px (scrollWidth == clientWidth both); full-page screenshots inspected. Deployed; 123 tests and code paths untouched.
+
+## Pass 16 — mobile menu + header/hero gutters (2026-12-26)
+
+"মোবাইলে মেন্যু বাটন / হেডার-হিরো বাকি ডিজাইনের মত left-right spacing" — two fixes:
+
+- ✅ **Gutter bug found and fixed**: `header .bar` and `.hero` used shorthand paddings (`14px 0`, `64px 0 56px`) that outranked `.wrap`'s `padding: 0 24px` in the cascade — so header and hero content hugged the container edge while every other section sat 24px inside. Switched both to `padding-top`/`padding-bottom` only; side spacing now comes from `.wrap`. Verified numerically: at 1280px logo, hero h1 and the features eyebrow all start at x=104; at 375px both sit at x=24.
+- ✅ **Mobile menu**: hamburger button (42px, bordered, ☰ ⇄ ✕ swap via `aria-expanded`) shown ≤860px where `nav.main` hides; dropdown `<nav class="mobilenav">` inside the sticky header with the 5 anchors + Log in + blue "Get started — free" CTA. Closes on link click; plain JS, no dependencies. ≤560px the header keeps only logo + burger (CTA lives in the menu).
+- ✅ Verified headless: 375px menu closed + open screenshots, 1280px desktop (burger hidden, menu hidden, alignment 104/104/104); `scrollWidth == clientWidth` at both widths. Deployed (https://try.standby.im/); 123 tests and code paths untouched.
