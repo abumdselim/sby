@@ -31,8 +31,10 @@
     attach: document.getElementById('attach'),
     file: document.getElementById('file'),
     pdffile: document.getElementById('pdffile'),
+    vidfile: document.getElementById('vidfile'),
     attachMenu: document.getElementById('attachmenu'),
     pickPhoto: document.getElementById('pick-photo'),
+    pickVideo: document.getElementById('pick-video'),
     pickFile: document.getElementById('pick-file'),
     mic: document.getElementById('mic'),
     rectime: document.getElementById('rectime'),
@@ -47,6 +49,7 @@
     lastSeq: 0,       // DO event log cursor
     accent: '#1B7CF7',
     offline: false,
+    media: false,     // plan capability — 📎 and 🎙 only exist when true
     ws: null,
     wsRetries: 0,
     pollTimer: null,
@@ -137,6 +140,26 @@
           div.appendChild(dlu);
         });
         div.appendChild(au);
+      } else if (src && kind === 'video') {
+        div.className += ' media';
+        var vd = document.createElement('video');
+        vd.controls = true;
+        vd.playsInline = true;
+        vd.preload = 'metadata';
+        vd.src = src;
+        vd.addEventListener('error', function () {
+          // Unplayable codec or expired media: keep the caption, offer the
+          // bytes as a plain link instead of a broken box.
+          vd.remove();
+          var vlu = document.createElement('a');
+          vlu.href = src;
+          vlu.target = '_blank';
+          vlu.rel = 'noopener';
+          vlu.className = 'filecard';
+          vlu.textContent = '🎬 Video — open';
+          div.appendChild(vlu);
+        });
+        div.appendChild(vd);
       } else if (kind === 'file') {
         div.className += ' media';
         var fa = document.createElement('a');
@@ -206,6 +229,12 @@
       if (!b.ok) return;
       state.accent = b.color || '#1B7CF7';
       state.offline = !!b.offline;
+      // Plan capability (Pass 22): 📎 and 🎙 exist only when the site's plan
+      // carries media. No upsell text, no disabled/greyed buttons, no plan
+      // wording — the buttons are simply not there.
+      state.media = !!(b.capabilities && b.capabilities.media);
+      if (state.media) el.attach.hidden = false;
+      if (state.media && rec.mime) el.mic.hidden = false;
       document.documentElement.style.setProperty('--accent', state.accent);
       el.title.textContent = b.greeting || 'Chat';
       el.presence.className = 'dot' + (state.offline ? ' off' : '');
@@ -313,7 +342,34 @@
     }
   });
   el.pickPhoto.addEventListener('click', function () { el.attachMenu.hidden = true; el.file.click(); });
+  el.pickVideo.addEventListener('click', function () { el.attachMenu.hidden = true; el.vidfile.click(); });
   el.pickFile.addEventListener('click', function () { el.attachMenu.hidden = true; el.pdffile.click(); });
+
+  el.vidfile.addEventListener('change', function () {
+    var f = el.vidfile.files && el.vidfile.files[0];
+    el.vidfile.value = '';
+    if (!f || !state.sessionId) return;
+    if (!/^video\/(mp4|quicktime|webm)$/.test(f.type) && !/\.(mp4|mov|webm)$/i.test(f.name)) {
+      systemLine('Videos only — MP4, MOV or WebM.');
+      return;
+    }
+    if (f.size > 8 * 1024 * 1024) {
+      systemLine('That video is too large — 8 MB maximum.');
+      return;
+    }
+    var caption = el.text.value.trim();
+    el.text.value = '';
+    var localUrl = URL.createObjectURL(f);
+    var bubble = addMsg({ role: 'visitor', text: caption, media: { id: localUrl, kind: 'video' }, created_at: new Date().toISOString() }, true);
+    el.attach.classList.add('sending');
+    el.send.disabled = true;
+    uploadMedia(f, 'video', f.name).then(function (r) {
+      el.attach.classList.remove('sending');
+      el.send.disabled = false;
+      if (!r || !r.ok || !r.media_id) { failMedia(bubble, localUrl); return; }
+      postChat({ media_id: r.media_id, text: caption }, bubble, localUrl);
+    });
+  });
 
   el.file.addEventListener('change', function () {
     var f = el.file.files && el.file.files[0];
@@ -396,8 +452,10 @@
     for (var mi = 0; mi < mimes.length; mi++) {
       try { if (MR.isTypeSupported(mimes[mi])) { rec.mime = mimes[mi]; break; } } catch (e) {}
     }
-    if (rec.mime) el.mic.hidden = false;
   }
+  // The mic stays hidden until bootstrap confirms the plan capability too —
+  // the provisional show was removed so a free site never flashes the button.
+  el.mic.hidden = true;
 
   el.mic.addEventListener('click', function () {
     if (rec.active) { stopRecording(); return; }

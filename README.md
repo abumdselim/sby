@@ -12,7 +12,10 @@ This repo contains the full documentation set **and the built product**:
   → Mini App dashboard), team answering (premium), self-serve password reset,
   and premium self-serve: prepaid codes, a payment-provider webhook (auto
   upgrade), and the `/premium/` checkout page (Pass 11 — set
-  `PREMIUM_CHECKOUT_URL` and the Buy button goes live). Deployed live at
+  `PREMIUM_CHECKOUT_URL` and the Buy button goes live), plus the Pass 22
+  plan tiers — Free (100 visitor messages/day, text-only; over-quota
+  messages stored + flagged, never lost) vs Premium (unlimited under fair
+  use, all media kinds incl. video ≤8 MB both directions). Deployed live at
   **https://try.standby.im** (register: `/register/`, Mini App: `/mini/`,
   premium: `/premium/`, live widget demo: `/demo/`, legacy dashboard:
   `/admin/`). Build log:

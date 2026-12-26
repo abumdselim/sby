@@ -29,6 +29,7 @@ import type { RateLimiter, OwnerPusher, RoomApi } from '../lib/ratelimit';
 import { MAX_ATTEMPTS } from '../lib/outbox';
 import { attemptPendingRow, type PendingRowWithSite } from './scheduled';
 import { lookupConfig } from './chatApi';
+import { dailyLimitFor } from '../lib/plan';
 
 const ADMIN_COOKIE = 'standby_admin';
 const SESSION_DAYS = 7;
@@ -724,7 +725,9 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
   }
 
   // GET /admin/api/report?site_id=&days=14 — daily rollup + live totals
-  // (Mini App report view + dashboard; days capped 7…90)
+  // (Mini App report view + dashboard; days capped 7…90). Pass 22: the
+  // response also carries the plan + today's visitor-message usage so the
+  // Home tab can render the usage meter (messages_today / daily_limit).
   if (head === 'report' && method === 'GET') {
     const site = await requireOwnedSite(request, env, url.searchParams.get('site_id') ?? '');
     const days = Math.min(90, Math.max(7, Number(url.searchParams.get('days') ?? 14) || 14));
@@ -741,11 +744,18 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
         (SELECT COUNT(*) FROM chat_messages WHERE site_id = ?) AS total_messages,
         (SELECT COUNT(*) FROM chat_messages WHERE site_id = ? AND role = 'owner') AS total_replies,
         (SELECT COUNT(*) FROM visitors WHERE site_id = ?) AS total_customers,
-        (SELECT COUNT(*) FROM chat_messages WHERE site_id = ? AND created_at >= ?) AS messages_today`,
+        (SELECT COUNT(*) FROM chat_messages WHERE site_id = ? AND created_at >= ? AND role = 'visitor') AS messages_today`,
     )
       .bind(site.id, site.id, site.id, site.id, site.id, day0)
       .first<{ total_chats: number; total_messages: number; total_replies: number; total_customers: number; messages_today: number }>();
-    return jsonOk({ daily: daily.results, totals: totals ?? { total_chats: 0, total_messages: 0, total_replies: 0, total_customers: 0, messages_today: 0 } });
+    const { plan, limit } = await dailyLimitFor(env, site);
+    return jsonOk({
+      daily: daily.results,
+      totals: totals ?? { total_chats: 0, total_messages: 0, total_replies: 0, total_customers: 0, messages_today: 0 },
+      plan,
+      daily_limit: plan === 'premium' ? null : limit, // premium shows Unlimited
+      daily_reset: '00:00 UTC',
+    });
   }
 
   // ---- team answering (premium) ----

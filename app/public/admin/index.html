@@ -49,6 +49,8 @@
     font-size: 12px; overflow-x: auto; margin-top: 10px; white-space: pre-wrap; word-break: break-all; }
   .err { color: #f87171; font-size: 13px; margin-top: 8px; }
   .ok-note { color: #34d399; font-size: 13px; margin-top: 8px; }
+  .ubar { height: 8px; border-radius: 999px; background: var(--line, #E2E8F0); overflow: hidden; margin: 10px 0 6px; }
+  .ubar i { display: block; height: 100%; background: #1B7CF7; border-radius: 999px; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } header nav { display: none; } }
   .swatches { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -368,6 +370,26 @@
         location.hash = '#/customers/' + id;
       });
 
+      // Pass 22 parity with the Mini App Home: today's usage vs the plan's
+      // daily limit. Premium renders Unlimited — no number, no bar.
+      api('report?site_id=' + encodeURIComponent(id) + '&days=7').then(function (rp) {
+        if (!rp.ok) return;
+        var t = rp.totals || {};
+        var html;
+        if (rp.daily_limit == null) {
+          html = '<div class="card"><h2>Messages today</h2>' +
+            '<p class="hint"><b style="color:#0E9F6E">Unlimited</b> — Premium · fair use applies · resets 00:00 UTC</p></div>';
+        } else {
+          var used = t.messages_today || 0;
+          var pct = Math.min(100, Math.round((used / rp.daily_limit) * 100));
+          html = '<div class="card"><h2>Messages today — ' + used + ' / ' + rp.daily_limit + '</h2>' +
+            '<div class="ubar"><i style="width:' + pct + '%"></i></div>' +
+            '<p class="hint">Free plan · visitor messages only · resets 00:00 UTC · your replies never count' +
+            (pct >= 80 ? ' · <a href="/premium/">Get Premium →</a>' : '') + '</p></div>';
+        }
+        main.insertAdjacentHTML('afterbegin', html);
+      });
+
       // Undelivered notifications (outbox card — Pass 10 brings the Mini App's
       // Pass 7 card to this dashboard; healthy sites render nothing).
       api('outbox?site_id=' + encodeURIComponent(id)).then(function (ob) {
@@ -453,7 +475,8 @@
       if (!b.ok) { render('<div class="card"><p class="hint">' + esc((b.error && b.error.message) || 'failed') + '</p></div>'); return; }
       var msgs = (b.messages || []).map(function (m) {
         var side = m.role === 'visitor' ? 'text-align:right' : '';
-        return '<p style="' + side + '"><b>' + esc(m.role) + ':</b> ' + esc(m.text) + ' <small style="color:var(--muted)">' + esc(m.created_at.slice(11, 16)) + '</small></p>';
+        var flag = m.quota_skipped ? ' <small style="color:#C9A227">not notified — daily limit</small>' : '';
+        return '<p style="' + side + '"><b>' + esc(m.role) + ':</b> ' + esc(m.text) + ' <small style="color:var(--muted)">' + esc(m.created_at.slice(11, 16)) + '</small>' + (m.via_member ? ' <small style="color:var(--muted)">via ' + esc(m.via_member) + '</small>' : '') + flag + '</p>';
       }).join('');
       render(
         '<div class="card"><h2>Transcript</h2>' +

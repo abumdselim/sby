@@ -35,6 +35,7 @@ export async function runScheduledTick(env: Env): Promise<void> {
   await drainOutbox(env);
   await rollupStats(env);
   await pruneProcessedUpdates(env);
+  await pruneQuotaNotices(env);
 }
 
 async function drainOutbox(env: Env): Promise<void> {
@@ -133,7 +134,11 @@ async function sendPendingNotification(
         });
       }
     }
-    const emoji = (msg.media_kind ?? 'photo') === 'voice' ? '🎙 Voice message' : (msg.media_kind === 'file' ? `📎 ${msg.media_name ?? 'File'}` : '📷');
+    const emoji = (msg.media_kind ?? 'photo') === 'voice'
+      ? '🎙 Voice message'
+      : msg.media_kind === 'file' ? `📎 ${msg.media_name ?? 'File'}`
+      : msg.media_kind === 'video' ? '🎬 Video'
+      : '📷';
     return sendOwnerNotification(token, chatId, name, msg.page_url, msg.text || emoji, msg.created_at);
   }
   return sendOwnerNotification(token, chatId, name, msg.page_url, msg.text, msg.created_at);
@@ -246,5 +251,13 @@ async function rollupStats(env: Env): Promise<void> {
 async function pruneProcessedUpdates(env: Env): Promise<void> {
   await env.DB.prepare(
     `DELETE FROM processed_updates WHERE seen_at < datetime('now', '-7 day')`,
+  ).run();
+}
+
+/** quota_notices dedupes per site per UTC DAY — anything older than 8 days
+ *  can never collide with a live day key again (Pass 22). */
+async function pruneQuotaNotices(env: Env): Promise<void> {
+  await env.DB.prepare(
+    `DELETE FROM quota_notices WHERE day < strftime('%Y-%m-%d', 'now', '-8 day')`,
   ).run();
 }

@@ -86,6 +86,8 @@
   .msg.media { padding: 4px 4px 6px; }
   .msg .pic { display: block; max-width: 100%; max-height: 240px; width: auto; border-radius: 9px;
               cursor: zoom-in; background: rgba(255,255,255,.06); }
+  .msg video { display: block; max-width: 100%; max-height: 260px; width: auto; border-radius: 9px;
+               background: #000; }
   #lightbox { position: fixed; inset: 0; background: rgba(4,9,18,.88); display: none;
               align-items: center; justify-content: center; z-index: 99; cursor: zoom-out; }
   #lightbox.open { display: flex; }
@@ -135,11 +137,13 @@
   <form class="composer" id="composer">
     <input type="file" id="file" accept="image/jpeg,image/png,image/webp" hidden>
     <input type="file" id="pdffile" accept="application/pdf,.pdf" hidden>
+    <input type="file" id="vidfile" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" hidden>
     <div id="attachmenu" hidden>
       <button id="pick-photo" type="button">🖼 Photo</button>
+      <button id="pick-video" type="button">🎬 Video</button>
       <button id="pick-file" type="button">📄 File (PDF)</button>
     </div>
-    <button id="attach" type="button" aria-label="Attach">📎</button>
+    <button id="attach" type="button" aria-label="Attach" hidden>📎</button>
     <button id="mic" type="button" aria-label="Record a voice note" hidden>🎙</button>
     <input id="text" maxlength="2000" placeholder="Type a message…" aria-label="Message" autocomplete="off">
     <input type="text" name="website" id="website" tabindex="-1" autocomplete="off"

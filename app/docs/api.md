@@ -92,8 +92,12 @@ cookie (HttpOnly, 30 days) when no session exists yet — the session row is
 created lazily on first send.
 ```json
 { "ok": true, "greeting": "Hi!", "color": "#1B7CF7", "position": "bottom-right",
-  "offline": false, "session_id": "…", "visitor_name": null, "history": [] }
+  "offline": false, "capabilities": { "media": true }, "session_id": "…", "visitor_name": null, "history": [] }
 ```
+`capabilities.media` is the site plan's media gate (Pass 22: premium → true,
+free → false). It is the ONLY thing the plan tells the visitor — the widget
+renders 📎/🎙 only when it is true, and nothing about limits or plans ever
+appears visitor-facing.
 
 ### `POST /api/chat`
 Send a visitor message. Idempotent by `client_message_id`; optional `name`/`email`/`phone` lead details are stored on the visitor row (same id → same row, no duplicate).
@@ -102,26 +106,36 @@ Send a visitor message. Idempotent by `client_message_id`; optional `name`/`emai
   "name": "optional", "text": "hello", "page_url": "https://…" }
 ```
 - `website` is a **honeypot** — any value → `{ok:true, delivered:false, silent:true}`, nothing stored.
+- A `media_id` on a **free** site → `403` `error.code = "feature_unavailable"` (generic on purpose — the visitor is the business's customer, not our buyer). Same for the upload below.
 - Success: `{ "ok": true, "message_id": "…", "created_at": "…", "delivered": true, "session_id": "…" }`
   (`delivered:false` = notification queued in the outbox, still durable).
-- Owner's daily quota exhausted: `200` with `soft_fail: true` (stored, not notified).
+- Daily visitor-message limit exhausted (Pass 22: free 100/day, premium
+  fair-use 2,000/day, operator override via `owner_quotas`): `200` with
+  `soft_fail: true` — stored + flagged `quota_skipped`, never lost, never
+  notified; the owner gets one Telegram notice per site per UTC day.
 - Rate limits → `429`, `error.code = "rate_limited"`, plus `retryAfterMs`.
 
-### `POST /api/chat/media?site_key=KEY&kind=photo|voice|file`
-Upload raw media bytes (≤2 MB) with the signed session cookie. The `kind`
-decides the magic-byte sniff — kind and bytes must match or it's a `400`:
+### `POST /api/chat/media?site_key=KEY&kind=photo|voice|file|video`
+Upload raw media bytes with the signed session cookie. **Premium only**
+(Pass 22): a free site gets `403 {"error":{"code":"feature_unavailable"}}`
+BEFORE any KV write or D1 row. Caps per kind: ≤2 MB (photo/voice/file),
+**≤8 MB (video)**. The `kind` decides the magic-byte sniff — kind and bytes
+must match or it's a `400`:
 - `photo` (default — back-compat for cached Pass 17 widgets): JPEG / PNG / WebP. The widget pre-resizes to ≤1280px JPEG; `w`/`h` params are layout hints.
 - `voice`: OggS (Firefox's OGG/Opus, every Telegram voice note), EBML/WebM (Chrome, Edge, Android), MP3, WAV, M4A/ftyp (Safari). `dur` = recorded seconds (player hint).
 - `file`: `%PDF-` only — the one document kind. `name` = display name (sanitized, ≤80 chars, rendered in the file card and the Telegram caption).
+- `video` (Pass 22): MP4/MOV (`ftyp` box with a video major brand — `isom`/`mp41`/`mp42`/`iso2`/`avc1`/`qt  `…) or WebM (EBML containing a `V_VP8`/`V_VP9`/`V_AV1`… video track). An audio-only `ftyp` (M4A) or audio-only WebM claimed as video is rejected — cross-kind, by bytes. Telegram's `sendVideo` carries it to the owner; the widget renders `<video controls playsinline>`.
 ```json
-{ "ok": true, "media_id": "32-hex", "kind": "voice", "w": 0, "h": 0, "name": null, "dur": 12 }
+{ "ok": true, "media_id": "32-hex", "kind": "video", "w": 0, "h": 0, "name": null, "dur": 9 }
 ```
 Rate limits: media-specific windows in the same DOs (10/min + 30/day per session, 30/min per IP).
 
 ### `GET /api/media/:id`
 Capability-URL serve (unguessable 32-hex id): immutable + edge-cached,
 `nosniff`, sandbox CSP, content-type from the stored sniff; PDFs serve
-`inline` so they open in the browser's viewer. 90-day TTL.
+`inline` so they open in the browser's viewer. 90-day TTL. No plan check on
+purpose: media stored while premium stays viewable after a downgrade — only
+NEW sends pause.
 
 ### `GET /api/chat/poll?site_key=KEY&after=ISO`
 Messages for the signed session after a cursor (max 25). The widget calls
@@ -178,7 +192,7 @@ reports `signed_in: false` (the Mini App shows the gate again).
 | `POST /admin/api/login` `{handle}` | sends magic link (3/10 min per network) |
 | `POST /api/mini/login` `{user_id, password}` | Mini App password sign-in → owner session |
 | `POST /api/mini/initdata` `{init_data}` | Telegram-signed Mini App login → owner or member session |
-| `GET /admin/api/report?site_id=&days=14` | daily rollup + live totals (chats, messages, replies, customers, today) |
+| `GET /admin/api/report?site_id=&days=14` | daily rollup + live totals (chats, messages, replies, customers, today) + Pass 22 usage fields: `plan`, `daily_limit` (null on premium → "Unlimited"), `daily_reset: "00:00 UTC"` — `totals.messages_today` counts VISITOR messages only (it feeds the usage meter; owner replies never count) |
 | `GET /admin/auth?token=…` | consumes link, sets cookie, redirects |
 | `GET /admin/api/session` / `POST /admin/api/logout` | who am I (role, site scope) / sign out |
 | `POST /admin/api/sites` `{domain, token?}` | create site (empty token = shared bot) |

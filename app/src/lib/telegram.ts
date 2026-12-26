@@ -53,10 +53,10 @@ export interface TgMessage {
   document?: TgDocument;
   voice?: TgVoice;
   audio?: TgAudio;
-  video?: { file_id?: string }; // present-but-unsupported kinds (kept on
-  sticker?: { file_id?: string }; // the type so the webhook gates can see
-  animation?: { file_id?: string }; // them and explain instead of silence)
-  video_note?: { file_id?: string };
+  video?: { file_id?: string; duration?: number; width?: number; height?: number; file_size?: number };
+  sticker?: { file_id?: string }; // unsupported — webhook gates explain
+  animation?: { file_id?: string }; // unsupported — webhook gates explain
+  video_note?: { file_id?: string; duration?: number };
   reply_to_message?: { message_id: number };
 }
 
@@ -65,16 +65,17 @@ export function isImageDocument(msg: TgMessage): boolean {
 }
 
 /** Does the update carry a kind Standby can deliver (words, photo, voice,
- *  audio or a document)? Gates route on this — anything else needs the
- *  unsupported-media explanation, not silence. */
+ *  audio, document or video)? Gates route on this — anything else needs the
+ *  unsupported-media explanation, not silence. Video is deliverable (Pass 22,
+ *  premium) — the plan gate lives at the store path, not here. */
 export function hasSupportedContent(msg: TgMessage): boolean {
-  return !!(msg.text || msg.photo || msg.voice || msg.audio || msg.document);
+  return !!(msg.text || msg.photo || msg.voice || msg.audio || msg.document || msg.video || msg.video_note);
 }
 
-/** Present-but-unsupported media kinds (video, sticker, animation, video
- *  note): the owner gets an honest explanation card, never silence. */
+/** Present-but-unsupported media kinds (sticker, animation): the owner gets
+ *  an honest explanation card, never silence. */
 export function hasUnsupportedMedia(msg: TgMessage): boolean {
-  return !!(msg.video || msg.sticker || msg.animation || msg.video_note);
+  return !!(msg.sticker || msg.animation);
 }
 
 /** What an owner's REPLY carries, normalized for the store path:
@@ -82,17 +83,22 @@ export function hasUnsupportedMedia(msg: TgMessage): boolean {
  *  voice  → a voice note (Telegram OGG/Opus) or an uploaded audio file —
  *           both render as a playback bubble in the widget
  *  file   → a document (bytes are re-sniffed: only PDF stores and serves)
+ *  video  → msg.video or a round video note (Pass 22, premium only — the
+ *           caller checks the plan before storing)
  *  null   → unsupported kind — caller explains. */
 export type OwnerMedia =
   | { kind: 'photo'; fileId: string; w: number; h: number; name: null }
   | { kind: 'voice'; fileId: string; dur: number; name: null }
-  | { kind: 'file'; fileId: string; name: string | null };
+  | { kind: 'file'; fileId: string; name: string | null }
+  | { kind: 'video'; fileId: string; dur: number; name: null };
 
 export function pickOwnerMedia(msg: TgMessage): OwnerMedia | null {
   const photo = pickTelegramPhoto(msg);
   if (photo) return { kind: 'photo', fileId: photo.file_id, w: photo.width, h: photo.height, name: null };
   if (msg.voice) return { kind: 'voice', fileId: msg.voice.file_id, dur: msg.voice.duration ?? 0, name: null };
   if (msg.audio) return { kind: 'voice', fileId: msg.audio.file_id, dur: msg.audio.duration ?? 0, name: null };
+  if (msg.video) return { kind: 'video', fileId: msg.video.file_id!, dur: msg.video.duration ?? 0, name: null };
+  if (msg.video_note) return { kind: 'video', fileId: msg.video_note.file_id!, dur: msg.video_note.duration ?? 0, name: null };
   if (msg.document) return { kind: 'file', fileId: msg.document.file_id, name: msg.document.file_name ?? null };
   return null;
 }
@@ -208,7 +214,7 @@ function buildMultipart(fields: Record<string, string>, fileField: string, fileB
 export interface OwnerMediaPayload {
   bytes: Uint8Array;
   mime: string;
-  kind: 'photo' | 'voice' | 'file';
+  kind: 'photo' | 'voice' | 'file' | 'video';
   name?: string | null;
   dur?: number | null;
 }
@@ -260,6 +266,12 @@ export async function sendOwnerMediaNotification(
       extra = { title: truncate(visitorName || 'Visitor', 64), performer: 'Website chat' };
       if (media.dur && media.dur > 0) extra = { ...extra, duration: String(media.dur) };
     }
+  } else if (media.kind === 'video') {
+    method = 'sendVideo';
+    fileField = 'video';
+    fileName = media.mime === 'video/quicktime' ? 'video.mov' : media.mime === 'video/webm' ? 'video.webm' : 'video.mp4';
+    extra = { supports_streaming: 'true' };
+    if (media.dur && media.dur > 0) extra = { ...extra, duration: String(media.dur) };
   } else {
     method = 'sendDocument';
     fileField = 'document';

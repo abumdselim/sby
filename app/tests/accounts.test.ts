@@ -313,7 +313,10 @@ describe('Pass 4 — hosted accounts', () => {
     };
     expect(b.daily.length).toBe(1);
     expect(b.daily[0]!.inbound).toBe(2);
-    expect(b.totals).toMatchObject({ total_chats: 1, total_messages: 3, total_replies: 1, total_customers: 1, messages_today: 3 });
+    // messages_today counts VISITOR messages only since Pass 22 (it drives
+    // the usage meter messages_today / daily_limit — owner replies never
+    // count toward the daily limit). 2 visitor messages today, not 3.
+    expect(b.totals).toMatchObject({ total_chats: 1, total_messages: 3, total_replies: 1, total_customers: 1, messages_today: 2 });
 
     // Cross-owner: another bound account must see 404, not data.
     const other = await registerAccount({ ip: '203.0.113.24', name: 'Other Biz', password: 'other-pass-1' });

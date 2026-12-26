@@ -77,6 +77,10 @@ async function setupBusiness(): Promise<{ userId: string; siteId: string; siteKe
   });
   expect(login.status).toBe(200);
   const ownerCookie = (login.headers.get('set-cookie') ?? '').split(';')[0]!;
+  // Pass 22 fixture change: media exchange is premium-only now — the
+  // business is flipped to premium right after binding. Every assertion in
+  // this suite is unchanged; only the fixture plan moved.
+  await env.DB.prepare(`UPDATE accounts SET plan = 'premium' WHERE site_id = ?`).bind(regBody.site_id).run();
   const site = await env.DB.prepare(`SELECT site_key FROM sites WHERE id = ?`).bind(regBody.site_id).first<{ site_key: string }>();
   return { userId: regBody.user_id, siteId: regBody.site_id, siteKey: site!.site_key, ownerCookie };
 }

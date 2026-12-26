@@ -281,6 +281,58 @@
   footer .base { margin-top: 30px; padding-top: 18px; border-top: 1px solid #1E2B3E; display: flex;
                  justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; }
 
+  /* ---- Pass 22: corporate polish — reveal, live demos ---- */
+  .reveal { opacity: 0; transform: translateY(16px); }
+  .reveal.in { opacity: 1; transform: none;
+               transition: opacity .6s ease, transform .6s cubic-bezier(.22,1,.36,1); }
+  @keyframes bub-in { from { opacity: 0; transform: translateY(10px) scale(.96); } to { opacity: 1; transform: none; } }
+  @keyframes card-in { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+  .bub.pop, .tgcard.pop, .tgreply.pop { animation: bub-in .34s cubic-bezier(.22,1,.36,1); }
+  .tgcard.pop { animation-name: card-in; }
+  .bub.typing, .tg-typing { display: inline-flex; gap: 4px; align-items: center; padding: 8px 12px; }
+  .bub.typing { background: #fff; border: 1px solid var(--line); border-radius: 12px 12px 12px 3px; align-self: flex-start; }
+  .bub.typing.me-typing { background: var(--brand); border: 0; color: #fff; border-radius: 12px 12px 3px 12px; align-self: flex-end; }
+  .tg-typing { background: #2B5278; border-radius: 10px 10px 3px 10px; align-self: flex-end; }
+  .bub.typing i, .tg-typing i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .55;
+                                animation: tb 1.1s infinite; display: inline-block; }
+  .bub.typing i:nth-child(2), .tg-typing i:nth-child(2) { animation-delay: .16s; }
+  .bub.typing i:nth-child(3), .tg-typing i:nth-child(3) { animation-delay: .32s; }
+  @keyframes tb { 0%, 60%, 100% { transform: none; opacity: .45; } 30% { transform: translateY(-4px); opacity: 1; } }
+  .livechip { font-size: 10px; font-weight: 800; color: #4ade80; letter-spacing: .6px; text-transform: uppercase; }
+  .livechip::before { content: "●"; font-size: 8px; margin-right: 4px; animation: lpulse 1.8s infinite; }
+  @keyframes lpulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+  .bub .ticks { font-size: 10px; opacity: .75; margin-left: 6px; white-space: nowrap; }
+  .bub .ticks.read { color: #93C5FD; opacity: 1; font-weight: 800; }
+  .phone .tgreply .ticks { font-size: 9.5px; opacity: .75; margin-left: 6px; }
+  .phone .tgreply .ticks.read { color: #7DC5FF; opacity: 1; }
+  .tgfloat { animation: floaty 7s ease-in-out infinite; }
+  @keyframes floaty { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+  .hero-glow { position: absolute; inset: 0; pointer-events: none;
+               background: radial-gradient(ellipse 70% 55% at 55% 42%, rgba(27,124,247,.18), rgba(27,124,247,0) 70%);
+               z-index: -1; filter: blur(6px); }
+
+  /* ---- Pass 22: pricing — plan cards + feature comparison ---- */
+  .plan .check { display: inline-block; margin-right: 8px; }
+  table.plan-cmp { width: 100%; border-collapse: collapse; font-size: 15px; min-width: 560px; }
+  table.plan-cmp th, table.plan-cmp td { text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  table.plan-cmp tr:last-child td { border-bottom: 0; }
+  table.plan-cmp thead th { background: var(--bg-alt); font-size: 13px; letter-spacing: .2px; color: var(--muted); }
+  table.plan-cmp thead th.prem { color: var(--brand-dark); font-weight: 800; }
+  table.plan-cmp td.feat { font-weight: 700; color: var(--ink); white-space: nowrap; }
+  table.plan-cmp td.yes { color: var(--ink); font-weight: 700; }
+  table.plan-cmp td.yes::before { content: "✓ "; color: var(--ok); font-weight: 800; }
+  table.plan-cmp td.no { color: var(--muted); }
+  table.plan-cmp td.no::before { content: "— "; color: #CBD5E1; }
+  table.plan-cmp tr.group td { background: var(--bg-alt); font-size: 11.5px; font-weight: 800; letter-spacing: 1px;
+                               text-transform: uppercase; color: var(--muted); padding: 9px 16px; }
+  .plan-note { text-align: center; color: var(--muted); font-size: 13.5px; margin-top: 18px; max-width: 640px; margin-left: auto; margin-right: auto; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .reveal { opacity: 1; transform: none; }
+    .tgfloat, .livechip::before, .bub.typing i, .tg-typing i { animation: none; }
+    .bub.pop, .tgcard.pop, .tgreply.pop { animation: none; }
+  }
+
   @media (max-width: 1168px) {
     .tgfloat { left: 8px; }
   }
@@ -328,6 +380,8 @@
     <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 018 0v2.5M12 14.5v2.5"/></symbol>
     <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.4 3.4-5.5 6.5-5.5s5.7 2.1 6.5 5.5"/><circle cx="17.5" cy="9" r="2.5"/><path d="M16 14.7c2.8.3 4.9 2.2 5.5 5.3"/></symbol>
     <symbol id="i-building" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="10" height="18" rx="1.5"/><path d="M14 9h6v12h-6M7.5 7h3M7.5 11h3M7.5 15h3M17 12.5h.01M17 16h.01"/></symbol>
+    <symbol id="i-photo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.8"/><path d="M3 16.5l5-4 4 3 4-3.5 5 4"/></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5.5" width="13" height="13" rx="2.5"/><path d="M15.5 10.5l6-3.5v10l-6-3.5z"/><path d="M7 9v5.5l4.5-2.75z"/></symbol>
   </defs>
 </svg>
 
@@ -375,15 +429,16 @@
         <a class="btn ghost" href="/demo/">Live demo</a>
       </div>
       <div class="chips">
+        <span>Free forever plan</span>
+        <span>No credit card required</span>
         <span>Two lines of code</span>
-        <span>Nothing for visitors to install</span>
-        <span>No credit card</span>
       </div>
     </div>
 
     <div class="shot">
+      <div class="hero-glow"></div>
       <div class="browser">
-        <div class="chrome"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">bengalcoffee.com</span></div>
+        <div class="chrome"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">🔒 bengalcoffee.com</span></div>
         <div class="shop">
           <div class="brandline"><b>Bengal Coffee Roasters</b><small>Cart (1)</small></div>
           <h4>This week's beans</h4>
@@ -391,11 +446,12 @@
         </div>
         <div class="chatpanel">
           <div class="cp-head"><span>Standby Chat</span><span>—</span></div>
-          <div class="cp-body">
+          <div class="cp-body" id="hero-chat">
             <span class="bub sys">Online now · replies within a minute</span>
             <span class="bub them">Hi! How can we help?</span>
-            <span class="bub me">How long does delivery take outside Dhaka?</span>
-            <span class="bub them">Nationwide in 2–3 days 🚚</span>
+            <span class="bub me" id="hero-m1" hidden>How long does delivery take outside Dhaka?</span>
+            <span class="bub me typing" id="hero-vt" hidden><i></i><i></i><i></i></span>
+            <span class="bub them" id="hero-m2" hidden>Nationwide in 2–3 days 🚚</span>
           </div>
           <div class="cp-input"><span class="field">Write a message…</span><span class="send">Send</span></div>
         </div>
@@ -404,14 +460,16 @@
         <div class="tg-head">
           <span class="avatar"><svg width="14" height="14" fill="#fff" viewBox="0 0 24 24"><path d="M21.5 3.5L2.5 10.5l6 2.5 2.5 6 3-4.5 5 2 2.5-12.5zM8.5 13L21.5 3.5"/></svg></span>
           <span><b>Standby</b><small>@standbyimbot · bot</small></span>
+          <span class="livechip" style="margin-left:auto">live</span>
         </div>
         <div class="tg-body">
-          <div class="tgcard">
+          <div class="tgcard" id="hero-c1" hidden>
             <div class="site">🛰️ Bengal Coffee Roasters</div>
             <div class="meta">Rafi · bengalcoffee.com/products</div>
             <div class="txt">How long does delivery take outside Dhaka?</div>
           </div>
-          <div class="tgreply">Nationwide in 2–3 days 🚚</div>
+          <div class="tg-typing" id="hero-ot" hidden><i></i><i></i><i></i></div>
+          <div class="tgreply" id="hero-r1" hidden>Nationwide in 2–3 days 🚚</div>
         </div>
         <div class="tg-note">↩ Reply under the card → lands with that exact visitor</div>
       </div>
@@ -436,8 +494,8 @@
   <div class="wrap row">
     <div class="item"><b>~2 KB</b><span>widget — never slows your page</span></div>
     <div class="item"><b>Real-time</b><span>WebSocket push delivery</span></div>
-    <div class="item"><b>~5,300/day</b><span>conversations, free tier (measured)</span></div>
-    <div class="item"><b>145</b><span>automated tests every release</span></div>
+    <div class="item"><b>100/day</b><span>free-plan visitor messages</span></div>
+    <div class="item"><b id="test-count">196</b><span>automated tests every release</span></div>
   </div>
 </div>
 
@@ -446,7 +504,7 @@
     <div class="sec-head">
       <span class="eyebrow">Everything included</span>
       <h2>One chat button. A platform underneath.</h2>
-      <p>All of it ships on the free plan — nothing to assemble.</p>
+      <p>Text chat, routing, reliability and the dashboard ship free — media and teams ride Premium.</p>
     </div>
     <div class="fgrid">
       <div class="fcard">
@@ -472,7 +530,17 @@
       <div class="fcard">
         <div class="ic"><svg><use href="#i-plane"/></svg></div>
         <h3>Telegram is your inbox</h3>
-        <p>Every message arrives as a card: site, page, contact details — photos, voice notes and PDFs included. Your phone already notifies you.</p>
+        <p>Every message arrives as a card: site, page, contact details — with any media attached. Your phone already notifies you.</p>
+      </div>
+      <div class="fcard">
+        <div class="ic"><svg><use href="#i-photo"/></svg></div>
+        <h3>Photos, voice &amp; files <span class="tag">Premium</span></h3>
+        <p>Visitors attach photos, PDFs and voice notes; you answer with photos, voice or files straight from your phone.</p>
+      </div>
+      <div class="fcard">
+        <div class="ic"><svg><use href="#i-video"/></svg></div>
+        <h3>Video messages <span class="tag">Premium</span></h3>
+        <p>A short clip in the chat either way — up to 8 MB, playable inline in the visitor's panel.</p>
       </div>
       <div class="fcard">
         <div class="ic"><svg><use href="#i-code"/></svg></div>
@@ -596,37 +664,21 @@
     <div class="sec-head">
       <span class="eyebrow">One round-trip, both ends</span>
       <h2>One conversation, both ends</h2>
-      <p>Visitor's panel on the left — your Telegram on the right.</p>
+      <p>Watch a real exchange unfold — the visitor's panel on the left, your Telegram on the right. Same words, same second.</p>
     </div>
     <div class="roundtrip">
       <div class="wshot">
-        <div class="cp-head">Standby Chat · bengalcoffee.com</div>
-        <div class="ph-body">
-          <span class="bub them">Hi! How can we help?</span>
-          <span class="bub me">How long does delivery take outside Dhaka?</span>
-          <span class="bub them">Nationwide in 2–3 days 🚚</span>
-          <span class="bub me">Thanks! Ordering now 😊</span>
-        </div>
+        <div class="cp-head"><span>Standby Chat · bengalcoffee.com</span><span class="livechip">live</span></div>
+        <div class="ph-body" id="rt-web"></div>
         <div class="ph-note">The visitor's chat panel — live, real-time</div>
       </div>
       <div class="phone">
         <div class="ph-head">
           <span class="avatar"><svg width="16" height="16" fill="#fff" viewBox="0 0 24 24"><path d="M21.5 3.5L2.5 10.5l6 2.5 2.5 6 3-4.5 5 2 2.5-12.5zM8.5 13L21.5 3.5"/></svg></span>
           <span><b>Standby</b><small>@standbyimbot</small></span>
+          <span class="livechip" style="margin-left:auto">live</span>
         </div>
-        <div class="ph-body">
-          <div class="tgcard">
-            <div class="site">🛰️ Bengal Coffee Roasters</div>
-            <div class="meta">Rafi · bengalcoffee.com/products · ✉ rafi@…</div>
-            <div class="txt">How long does delivery take outside Dhaka?</div>
-          </div>
-          <div class="tgreply">Nationwide in 2–3 days 🚚</div>
-          <div class="tgcard" style="opacity:.85">
-            <div class="site">🛰️ Bengal Coffee Roasters</div>
-            <div class="meta">Rafi · same session</div>
-            <div class="txt">Thanks! Ordering now 😊</div>
-          </div>
-        </div>
+        <div class="ph-body" id="rt-tg"></div>
         <div class="ph-note">Your Telegram — card in, reply out</div>
       </div>
     </div>
@@ -708,39 +760,68 @@
   <div class="wrap">
     <div class="sec-head" style="text-align:center;margin-left:auto;margin-right:auto">
       <span class="eyebrow">Pricing</span>
-      <h2>Start free, grow into a team</h2>
-      <p>All core features free. Premium adds teams and scale.</p>
+      <h2>Start free. Grow into a team.</h2>
+      <p>Two plans, no seats, no credit card to begin. Premium unlocks the whole conversation.</p>
     </div>
     <div class="plans">
       <div class="plan">
         <div class="pname">Free</div>
         <div class="pprice">$0</div>
-        <div class="pnote">Forever, up to free-tier limits</div>
+        <div class="pnote">Forever — for one business and its customers</div>
         <ul>
-          <li>Full widget: greeting, color, position, offline hours</li>
+          <li>100 visitor messages a day</li>
+          <li>Text chat, both directions</li>
           <li>Telegram inbox + anchored replies</li>
-          <li>Outbox retries — nothing lost</li>
-          <li>Mini App: history, leads, reports</li>
-          <li>Spam + every security layer</li>
-          <li>~5,300 conversations/day (measured)</li>
+          <li>Mini App dashboard: history, leads, reports</li>
+          <li>Outbox retries — nothing ever lost</li>
+          <li>AI-agent install + every security layer</li>
         </ul>
         <a class="btn primary" href="/register/">Create your business</a>
       </div>
       <div class="plan hot">
-        <span class="hotbadge">Premium</span>
+        <span class="hotbadge">Most popular</span>
         <div class="pname">Premium</div>
-        <div class="pprice" style="font-size:1.2rem;line-height:1.45;padding-top:12px;color:var(--brand-dark)">Pricing &amp; checkout<br>on the /premium/ page</div>
-        <div class="pnote">Prepaid codes or hosted checkout</div>
+        <div class="pprice" id="prem-price">See pricing</div>
+        <div class="pnote" id="prem-per">Unlimited messages + every media kind</div>
         <ul>
-          <li>Owner + 9 teammates, from Telegram</li>
-          <li>Answer-only Mini App for members</li>
-          <li>Multiple businesses</li>
-          <li>One-tap workspace switching</li>
+          <li>Unlimited messages — fair use</li>
+          <li>Photos, files (PDF), voice notes &amp; video, both ways</li>
+          <li>Team answering — owner + 9, each in their own Telegram</li>
+          <li>Multiple businesses + workspace switching</li>
           <li>Everything in Free</li>
         </ul>
         <a class="btn dark" href="/premium/">See Premium →</a>
       </div>
     </div>
+
+    <div class="tblwrap" style="margin-top:34px">
+      <table class="plan-cmp">
+        <thead>
+          <tr><th style="width:46%">Feature</th><th>Free</th><th class="prem">Premium</th></tr>
+        </thead>
+        <tbody>
+          <tr class="group"><td colspan="3">Messaging</td></tr>
+          <tr><td class="feat">Visitor messages per day</td><td>100</td><td class="yes">Unlimited*</td></tr>
+          <tr><td class="feat">Text chat, both directions</td><td class="yes">Included</td><td class="yes">Included</td></tr>
+          <tr><td class="feat">Telegram inbox + anchored replies</td><td class="yes">Included</td><td class="yes">Included</td></tr>
+          <tr class="group"><td colspan="3">Media — both directions</td></tr>
+          <tr><td class="feat">Photos</td><td class="no">Premium</td><td class="yes">Included</td></tr>
+          <tr><td class="feat">Files (PDF)</td><td class="no">Premium</td><td class="yes">Included</td></tr>
+          <tr><td class="feat">Voice notes</td><td class="no">Premium</td><td class="yes">Included</td></tr>
+          <tr><td class="feat">Video (up to 8 MB)</td><td class="no">Premium</td><td class="yes">Included</td></tr>
+          <tr class="group"><td colspan="3">Team</td></tr>
+          <tr><td class="feat">Team answering</td><td class="no">—</td><td class="yes">Owner + 9 members</td></tr>
+          <tr><td class="feat">Multiple businesses</td><td class="no">One</td><td class="yes">Unlimited</td></tr>
+          <tr><td class="feat">Workspace switching</td><td class="no">—</td><td class="yes">One tap</td></tr>
+          <tr class="group"><td colspan="3">Tools</td></tr>
+          <tr><td class="feat">Telegram inbox</td><td class="yes">Included</td><td class="yes">Included</td></tr>
+          <tr><td class="feat">Mini App dashboard</td><td class="yes">Included</td><td class="yes">Included</td></tr>
+          <tr><td class="feat">AI-agent install</td><td class="yes">Included</td><td class="yes">Included</td></tr>
+          <tr><td class="feat">Data export</td><td class="yes">CSV</td><td class="yes">CSV</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="plan-note">*Unlimited under fair use — built for real customer conversations, not bulk messaging. If a business consistently exceeds normal use, we'll reach out first.</p>
   </div>
 </section>
 
@@ -774,13 +855,13 @@
     </div>
     <div class="mathgrid">
       <div class="mathcard">
-        <b>Free tier</b>
-        <span class="lbl">Cloudflare's free plan</span>
-        <span>100k Worker requests/day · 5M D1 reads · 100k writes · KV kept read-mostly.</span>
+        <b>100 / day</b>
+        <span class="lbl">Free plan, per business</span>
+        <span>Visitor messages per UTC day — owner replies never count, and nothing past the limit is ever lost.</span>
       </div>
       <div class="mathcard">
         <b>~5,300/day</b>
-        <span class="lbl">Binding limit, measured</span>
+        <span class="lbl">Platform capacity, measured</span>
         <span>Full conversations/day on the real write path — 9 rows/message, 19 per round-trip.</span>
       </div>
       <div class="mathcard">
@@ -800,7 +881,23 @@
     </div>
     <details>
       <summary>Do visitors need a Telegram account?</summary>
-      <p>No. They type in your site's panel — name, email, phone optional. Telegram is only for answering, on your side. Rich media works both ways: visitors attach photos, voice notes and PDF files, and you reply with any of the three straight from your phone.</p>
+      <p>No. They type in your site's panel — name, email, phone optional. Telegram is only for answering, on your side.</p>
+    </details>
+    <details>
+      <summary>What happens when I hit 100 messages in a day?</summary>
+      <p>Nothing is lost. New visitor messages keep arriving and are saved — you read and reply to them in your dashboard — they just stop landing in Telegram until 00:00 UTC. You're told once, at 80% and at the limit.</p>
+    </details>
+    <details>
+      <summary>Is Premium really unlimited?</summary>
+      <p>Yes — unlimited under fair use, built for real customer conversations, not bulk messaging. If a business consistently exceeds normal use, we reach out first; nobody wakes up to a surprise cap.</p>
+    </details>
+    <details>
+      <summary>Can my visitors send photos, voice notes or video?</summary>
+      <p>Yes on Premium — photos, PDF files, voice notes and video (up to 8 MB) flow both directions, straight through Telegram. On the Free plan the chat is text-only.</p>
+    </details>
+    <details>
+      <summary>What happens if I downgrade?</summary>
+      <p>Your history stays — every conversation, photo and file already stored remains viewable and exportable. Only new media sends pause; text chat keeps working within the Free plan's daily messages.</p>
     </details>
     <details>
       <summary>How does my Telegram get linked?</summary>
@@ -812,7 +909,7 @@
     </details>
     <details>
       <summary>Is it really free?</summary>
-      <p>Core is free — no ads, no data selling. Teams and multi-business are Premium; pricing on the /premium/ page. Beyond the free tier, Cloudflare is $5/month.</p>
+      <p>The Free plan is — no ads, no data selling: 100 visitor messages a day, full text chat, the dashboard and every security layer. Premium adds unlimited messages, all media kinds and teams; pricing on the /premium/ page.</p>
     </details>
     <details>
       <summary>Can I self-host?</summary>
@@ -855,7 +952,7 @@
       </div>
     </div>
     <div class="base">
-      <span>© 2026 Standby · Runs on Cloudflare's free tier · Every release passes 145 automated tests</span>
+      <span>© 2026 Standby · Runs on Cloudflare's free tier · Every release passes <span id="test-count-foot">196</span> automated tests</span>
       <span>@standbyimbot</span>
     </div>
   </div>
@@ -870,6 +967,149 @@
     m.addEventListener('click', function (e) {
       if (e.target.closest('a')) { m.classList.remove('open'); t.setAttribute('aria-expanded', 'false'); }
     });
+
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    // ---- scroll reveal (subtle, corporate) ----
+    var revealables = document.querySelectorAll('.sec-head, .fgrid, .steps4, .flowdiagram, .roundtrip, .secgrid, .tblwrap, .plans, .mathgrid, .faq');
+    if (!reduce && 'IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+          if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); }
+        });
+      }, { threshold: 0.12 });
+      revealables.forEach(function (n) { n.classList.add('reveal'); io.observe(n); });
+    }
+
+    function show(node, pop) {
+      node.hidden = false;
+      if (pop && !reduce) {
+        node.classList.remove('pop');
+        void node.offsetWidth; // restart the keyframe
+        node.classList.add('pop');
+      }
+    }
+    function hide(node) { node.hidden = true; }
+
+    // ---- hero visual: the conversation plays itself ----
+    // Static fallback (no JS / reduced motion): the full conversation is
+    // already in the markup; the timeline below only re-enacts it.
+    var hM1 = document.getElementById('hero-m1'), hM2 = document.getElementById('hero-m2'),
+        hVT = document.getElementById('hero-vt'), hC1 = document.getElementById('hero-c1'),
+        hOT = document.getElementById('hero-ot'), hR1 = document.getElementById('hero-r1');
+    if (!reduce) {
+      var heroTimers = [];
+      var heroStep = function (ms, fn) { heroTimers.push(setTimeout(fn, ms)); };
+      var heroLoop = function () {
+        heroTimers.forEach(clearTimeout); heroTimers = [];
+        [hM1, hM2, hVT, hC1, hOT, hR1].forEach(hide);
+        heroStep(900, function () { show(hVT); });                     // visitor typing
+        heroStep(2100, function () { hide(hVT); show(hM1, true); });   // visitor message
+        heroStep(2900, function () { show(hC1, true); });              // card lands in Telegram
+        heroStep(4100, function () { show(hOT); });                    // you start typing
+        heroStep(5200, function () { hide(hOT); show(hR1, true); });   // your reply
+        heroStep(5900, function () { show(hM2, true); });              // the visitor reads it
+        heroStep(13500, heroLoop);                                     // pause, then replay
+      };
+      // Only run while the hero is on screen (battery-friendly).
+      var heroPivot = document.querySelector('.hero .grid');
+      if ('IntersectionObserver' in window && heroPivot) {
+        var hio = new IntersectionObserver(function (entries) {
+          entries.forEach(function (en) {
+            if (en.isIntersecting && !heroPivot.dataset.run) {
+              heroPivot.dataset.run = '1'; heroLoop();
+            } else if (!en.isIntersecting) {
+              heroTimers.forEach(clearTimeout); heroTimers = [];
+              [hM1, hM2, hVT, hC1, hOT, hR1].forEach(hide);
+              delete heroPivot.dataset.run;
+            }
+          });
+        }, { threshold: 0.25 });
+        hio.observe(heroPivot);
+      } else { heroLoop(); }
+    }
+
+    // ---- round-trip section: one exchange, both panels, in sync ----
+    var web = document.getElementById('rt-web'), tg = document.getElementById('rt-tg');
+    function mk(parent, cls, html, pop) {
+      var s = document.createElement('span');
+      s.className = cls;
+      s.innerHTML = html;
+      parent.appendChild(s);
+      if (pop && !reduce) { s.classList.add('pop'); }
+      return s;
+    }
+    function mkTyping(parent, me) {
+      return mk(parent, 'bub typing' + (me ? ' me-typing' : ''), '<i></i><i></i><i></i>');
+    }
+    var rtTimers = [], rtStarted = false;
+    function rtStep(ms, fn) { rtTimers.push(setTimeout(fn, ms)); }
+    function rtLoop() {
+      rtTimers.forEach(clearTimeout); rtTimers = [];
+      web.innerHTML = ''; tg.innerHTML = '';
+      mk(web, 'bub sys', 'Online now · replies within a minute');
+      mk(web, 'bub them', 'Hi! How can we help?');
+      rtStep(900, function () { mkTyping(web, true); });                 // visitor typing
+      rtStep(2000, function () {
+        web.removeChild(web.lastChild);
+        mk(web, 'bub me', 'How long does delivery take outside Dhaka? <span class="ticks">✓</span>', true);
+      });
+      rtStep(2700, function () {                                        // card arrives in Telegram
+        mk(tg, 'tgcard', '<div class="site">🛰️ Bengal Coffee Roasters</div>' +
+          '<div class="meta">Rafi · bengalcoffee.com/products · ✉ rafi@…</div>' +
+          '<div class="txt">How long does delivery take outside Dhaka?</div>', true);
+      });
+      rtStep(3900, function () { mkTyping(tg, true); });                // you typing (in Telegram)
+      rtStep(5000, function () {
+        tg.removeChild(tg.lastChild);
+        mk(tg, 'tgreply', 'Nationwide in 2–3 days 🚚 <span class="ticks">✓✓</span>', true);
+      });
+      rtStep(5700, function () {                                       // the answer lands with the visitor
+        mk(web, 'bub them', 'Nationwide in 2–3 days 🚚', true);
+        var last = web.querySelector('.bub.me:last-of-type .ticks');
+        if (last) { last.classList.add('read'); last.textContent = '✓✓'; }
+      });
+      rtStep(7500, function () { mk(web, 'bub me', 'Thanks! Ordering now 😊 <span class="ticks">✓✓ read</span>', true); });
+      rtStep(8300, function () {
+        mk(tg, 'tgcard', '<div class="site">🛰️ Bengal Coffee Roasters</div>' +
+          '<div class="meta">Rafi · same session</div>' +
+          '<div class="txt">Thanks! Ordering now 😊</div>', true).style.opacity = '.85';
+      });
+      rtStep(14000, rtLoop);                                            // hold, then replay
+    }
+    if (!reduce && 'IntersectionObserver' in window) {
+      var rio = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+          if (en.isIntersecting && !rtStarted) { rtStarted = true; rtLoop(); }
+        });
+      }, { threshold: 0.3 });
+      rio.observe(document.querySelector('.roundtrip'));
+    } else if (reduce) {
+      // Reduced motion: render the full exchange statically, once.
+      mk(web, 'bub sys', 'Online now · replies within a minute');
+      mk(web, 'bub them', 'Hi! How can we help?');
+      mk(web, 'bub me', 'How long does delivery take outside Dhaka? <span class="ticks read">✓✓</span>');
+      mk(web, 'bub them', 'Nationwide in 2–3 days 🚚');
+      mk(web, 'bub me', 'Thanks! Ordering now 😊 <span class="ticks">✓✓</span>');
+      mk(tg, 'tgcard', '<div class="site">🛰️ Bengal Coffee Roasters</div>' +
+        '<div class="meta">Rafi · bengalcoffee.com/products · ✉ rafi@…</div>' +
+        '<div class="txt">How long does delivery take outside Dhaka?</div>');
+      mk(tg, 'tgreply', 'Nationwide in 2–3 days 🚚 <span class="ticks">✓✓</span>');
+      mk(tg, 'tgcard', '<div class="site">🛰️ Bengal Coffee Roasters</div>' +
+        '<div class="meta">Rafi · same session</div>' +
+        '<div class="txt">Thanks! Ordering now 😊</div>').style.opacity = '.85';
+    }
+
+    // ---- Premium price label (never invented): /api/premium/checkout ----
+    fetch('/api/premium/checkout').then(function (r) { return r.json(); }).then(function (b) {
+      if (!b || !b.ok) return;
+      var el = document.getElementById('prem-price');
+      if (b.price) {
+        el.textContent = b.price;
+        var per = document.getElementById('prem-per');
+        if (per) per.textContent = 'per business, per month';
+      }
+    }).catch(function () {});
   })();
 </script>
 </body>

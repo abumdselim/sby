@@ -50,6 +50,14 @@
              padding: 13px; font-weight: 700; text-decoration: none; margin-top: 14px; font-size: 15px; }
   a.redeemlink { color: #7db8ff; font-size: 13.5px; display: inline-block; margin-top: 10px; }
   .fallback { display: none; }
+  /* Pass 22: compact Free-vs-Premium comparison */
+  table.plancmp { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
+  table.plancmp th, table.plancmp td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); }
+  table.plancmp tr:last-child td { border-bottom: 0; }
+  table.plancmp th { color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .5px; }
+  table.plancmp td:first-child { color: var(--muted); }
+  table.plancmp td.yes { color: var(--ok); font-weight: 700; }
+  table.plancmp td.no { color: #5b6b87; }
   /* ---- Pass 21: manual bKash ---- */
   .bkashcard { display: none; border-color: rgba(226,19,110,.45); }
   .bkhead { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
@@ -88,16 +96,33 @@
   <img class="logo" src="/brand/wordmark-white.png" alt="Standby">
 
   <h1>⭐ Standby Premium</h1>
-  <p class="sub">Everything on the free plan — plus your whole team on one bot.</p>
+  <p class="sub">Everything on the free plan — unlimited messages, every media kind, and your whole team on one bot.</p>
 
   <div class="card">
     <h3>What Premium unlocks</h3>
     <ul class="feats">
+      <li><b>Unlimited messages</b> — no daily cap on your customer conversations (fair use)</li>
+      <li><b>Photos, files, voice notes &amp; video</b> — every media kind, both directions, up to 8 MB per video</li>
       <li><b>Team answering</b> — owner + up to 9 members; every member gets customer messages in their own Telegram</li>
       <li><b>Member dashboard</b> — teammates answer chats in the Mini App, replies show “via &lt;member&gt;”</li>
       <li><b>More businesses</b> — one Telegram account can own several businesses</li>
       <li><b>Workspace switching</b> — flip between your business and teams you joined in one tap</li>
     </ul>
+  </div>
+
+  <div class="card">
+    <h3>Free vs Premium</h3>
+    <table class="plancmp">
+      <tr><th></th><th>Free</th><th style="color:var(--gold)">Premium</th></tr>
+      <tr><td>Visitor messages / day</td><td>100</td><td class="yes">Unlimited*</td></tr>
+      <tr><td>Text chat, both ways</td><td class="yes">✓</td><td class="yes">✓</td></tr>
+      <tr><td>Photos, PDF files</td><td class="no">—</td><td class="yes">✓</td></tr>
+      <tr><td>Voice notes</td><td class="no">—</td><td class="yes">✓</td></tr>
+      <tr><td>Video</td><td class="no">—</td><td class="yes">✓</td></tr>
+      <tr><td>Team answering</td><td class="no">—</td><td class="yes">✓</td></tr>
+      <tr><td>Multiple businesses</td><td class="no">—</td><td class="yes">✓</td></tr>
+    </table>
+    <p class="fine" style="text-align:left;margin-top:10px">*Fair use — built for real customer conversations, not bulk messaging.</p>
   </div>
 
   <!-- Pass 21: the manual bKash flow — send money by hand, submit the TrxID + time -->

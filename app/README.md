@@ -23,10 +23,11 @@ app/
   src/
     index.ts                 entrypoint: routing (/api/*, /admin/*, assets) + cron
     lib/                     types, crypto (AES-GCM envelope, HMAC), telegram client,
-                             outbox math, ratelimit contracts, media helpers, apikey (agent keys), sanitize
+                             outbox math, ratelimit contracts, media helpers, apikey (agent keys),
+                             sanitize, plan (the ONE plan resolver + tier limits)
     handlers/
       telegramWebhook.ts     verify → dedupe → /start claim | account auth | team join | reply router (R1)
-      chatApi.ts             visitor bootstrap/send/poll + media upload/serve — photos, voice notes, PDF files (idempotent, cookie sessions, lead details, team fan-out)
+      chatApi.ts             visitor bootstrap/send/poll + media upload/serve — photos, voice notes, PDF files, video (idempotent, cookie sessions, lead details, team fan-out, plan-tier quotas + notices)
       accountsApi.ts         hosted flow: register, business logo, Mini App password + initData login, password reset
       paymentsWebhook.ts     provider-agnostic purchase webhook (auto premium, idempotent by event id)
       premiumApi.ts          GET /api/premium/checkout — Buy button + bKash config read (Pass 11 + 21)
@@ -40,7 +41,7 @@ app/
     do/
       sessionRoom.ts         SessionRoom DO (hibernating WS, event log, rate windows)
       ipGuard.ts             IpGuard DO (per-IP sliding window)
-  migrations/                0001 schema · 0002 webhook+outbox · 0003 admin · 0004 login · 0005 shared bot · 0006 write-diet · 0007 accounts · 0008 team · 0009 member mini · 0010 self-service (password reset + premium codes) · 0011 payment events · 0012 media (photos) · 0013 api keys (AI agents) · 0014 media kinds (voice + PDF) · 0015 bKash claims
+  migrations/                0001 schema · 0002 webhook+outbox · 0003 admin · 0004 login · 0005 shared bot · 0006 write-diet · 0007 accounts · 0008 team · 0009 member mini · 0010 self-service (password reset + premium codes) · 0011 payment events · 0012 media (photos) · 0013 api keys (AI agents) · 0014 media kinds (voice + PDF) · 0015 bKash claims · 0016 plan tiers (quota notices + quota_skipped)
   public/
     register/                hosted-flow signup (business name, logo, password)
     reset/                   self-serve password reset (code via the shared bot)
@@ -52,8 +53,8 @@ app/
     install/                 "Install with AI" page (prompt generator + MCP config)
     llms.txt                 agent-readable product map
     admin/                   dashboard SPA (hash routing, vanilla JS)
-    index.html               landing (international SaaS, English) · 404.html
-  tests/                     vitest suite, in-Workers runtime (176 tests incl. the load test)
+    index.html               landing (international SaaS, English — animated hero demo, live round-trip section, plan cards + comparison) · 404.html
+  tests/                     vitest suite, in-Workers runtime (196 tests incl. the load test)
   WORKLOG.md                 phase-by-phase build log (P0–P7 + passes 2–12)
   docs/                      getting-started · self-hosting · customizing · telegram-best-practices · api · troubleshooting · launch-runbook
 ```
@@ -68,6 +69,7 @@ The default path for owners on this deployment:
 
 Rules:
 
+- **Plan tiers (Pass 22)**: **Free** — 100 visitor messages/day (UTC), text chat both directions, full dashboard, every security layer. **Premium** — no visible limit (fair use: an internal 2,000/day cap, never printed on the landing page), plus ALL media kinds both directions — photos, PDF files, voice notes and video (≤8 MB) — team answering (owner + 9), multiple businesses, workspace switching. Owner replies never count toward the daily limit; the limit is enforced BEFORE any write; over-quota messages are stored + flagged `quota_skipped` (transcripts show *"not notified — daily limit"*) and never lost; the owner gets one 80% warning + one limit notice per site per UTC day (deduped by `quota_notices`, never KV). Visitors never see plan wording — `GET /api/chat/bootstrap` returns exactly one capability bit (`capabilities.media`), media endpoints on a free site reject with a generic `403 feature_unavailable` BEFORE touching KV or D1, and a cached old widget simply fails its uploads while text keeps working.
 - **One Telegram account ↔ one business on the free plan** (enforced in the auth path); `plan='premium'` lifts it — multiple businesses per Telegram account, and **team answering**: one business, multiple operators (owner + up to 9 members).
 - **Team members open the Mini App too** (premium): the join welcome installs the dashboard in their ☰ menu, and the initData login issues an answer-only member session — chats, customers, report, roster; replies carry `via_member`. Membership + plan are re-verified on every request, so removal or downgrade pauses a member instantly. Ownership beats membership: a Telegram account running its own business sees its own dashboard.
 - A user ID already bound to another chat can never be re-bound (anti-hijack, same rule as site claims).
@@ -156,7 +158,7 @@ Dashboard settings (site → Configure): `greeting`, `accent_color`, `position` 
 
 **Does my visitor need Telegram?** No. The widget is an ordinary website chat. Visitors never see, know about, or need Telegram — only the site owner does.
 
-**What happens at the limits?** Free-tier caps reset 00:00 UTC. Workers' 100k requests/day throws Error 1027 until reset; D1's 100k rows-written is the binding one (~5,300 round-trips/day, measured). The escape hatch is one $5/month plan line — see the [table](docs/self-hosting.md#leave-the-free-tier-table-exact-numbers). Owner quotas (3 sites, 1,000 messages/day) soft-fail: messages store, notifications pause.
+**What happens at the limits?** Free-tier caps reset 00:00 UTC. Workers' 100k requests/day throws Error 1027 until reset; D1's 100k rows-written is the binding one (~5,300 round-trips/day, measured). The escape hatch is one $5/month plan line — see the [table](docs/self-hosting.md#leave-the-free-tier-table-exact-numbers). The PRODUCT limit (Pass 22): free plan = 100 visitor messages/day (soft-fail: stored, flagged, owner notified once; premium = fair use). Operator override: a non-default `owner_quotas.messages_per_day` row wins (see troubleshooting.md).
 
 **What if Telegram is down or I blocked the bot — do messages get lost?** No. Every visitor message is committed to D1 *before* any Telegram call (commit-then-side-effect). If the notification can't go out — Telegram outage, blocked bot, unclaimed site — it retries with backoff for ~24 h and then parks on the Mini App's Home tab as a warning card showing exactly why (reason, visitor, snippet). One tap on **Send now** replays it once the cause is fixed; **Dismiss** stops retrying a row that can never deliver. The visitor's message sits in the transcript the whole time.
 
@@ -168,7 +170,7 @@ Dashboard settings (site → Configure): `greeting`, `accent_color`, `position` 
 
 **How do AI agents install Standby?** Standby speaks agent natively: `GET /api/agent/manifest` is a machine-readable spec any AI can follow, `/api/agent/v1/*` is a Bearer-key REST API (site info, snippet, config, test message, verify-install, health), and `/mcp` is a stateless streamable-HTTP MCP server with 7 `standby_*` tools. Owners generate an API key (`sbk_…`, HMAC-hashed, one per account, rotate/revoke anytime) in the Mini App **Team** tab → 🤖 Install with AI, and copy the ready-made prompt from **/install/**. The agent injects the snippet, configures the greeting, verifies the page, and sends a live test message to the owner's Telegram.
 
-**Do you store file contents?** The chat carries photos, voice notes and PDF files both ways (Pass 17 + Pass 19). Visitor images are resized to ≤1280px JPEG in the browser; voice notes are recorded by the visitor's own MediaRecorder (Firefox's OGG/Opus reaches Telegram as a true voice note, Chrome/Safari recordings as a playable audio file); PDFs ride through as-is. Owner-side media arrives through Telegram's getFile. Bytes live in the KV namespace under unguessable `media:<id>` keys — ≤2 MB each, type sniffed by magic bytes per kind (JPEG/PNG/WebP; OggS/EBML/MP3/WAV/M4A; `%PDF-`), 90-day TTL keeps the 1 GB free quota bounded — and are served over capability URLs (`/api/media/:id`, immutable and edge-cached, so repeat views cost zero KV reads). D1 stores only the id, kind, display name and dimensions, so message rows and the load-test write math are unchanged. If a kind can't be delivered at all (video, stickers, non-PDF documents), the owner gets an honest explanation card — never silence, never a broadcast.
+**Do you store file contents?** The chat carries photos, voice notes, PDF files and video both ways (Pass 17 + 19 + 22 — media is Premium). Visitor images are resized to ≤1280px JPEG in the browser; voice notes are recorded by the visitor's own MediaRecorder (Firefox's OGG/Opus reaches Telegram as a true voice note, Chrome/Safari recordings as a playable audio file); PDFs ride through as-is; video up to 8 MB (MP4/MOV/WebM-with-video-track, sniffed by bytes) plays inline in the visitor's panel and arrives over Telegram's `sendVideo`. Owner-side media arrives through Telegram's getFile (video over 8 MB is refused with an honest explanation; the caption still goes as text). Bytes live in the KV namespace under unguessable `media:<id>` keys — ≤2 MB each (video 8 MB), type sniffed by magic bytes per kind (JPEG/PNG/WebP; OggS/EBML/MP3/WAV/M4A; `%PDF-`; MP4/MOV/WebM video brands — cross-kind bytes never land in KV), 90-day TTL keeps the 1 GB free quota bounded — and are served over capability URLs (`/api/media/:id`, immutable and edge-cached, so repeat views cost zero KV reads). D1 stores only the id, kind, display name and dimensions, so message rows and the load-test write math are unchanged. A downgrade never deletes anything: stored media stays viewable, only new sends pause. If a kind can't be delivered at all (stickers, animations, non-PDF documents), the owner gets an honest explanation card — never silence, never a broadcast.
 
 **How do I uninstall cleanly?** Remove the snippet tag; dashboard-delete each site (drops webhooks, cascades config/sessions/messages/visitors); self-hosters then `wrangler delete` + `wrangler d1 delete` + `wrangler kv namespace delete` and call `deleteWebhook` on any bot you brought. Full steps: [troubleshooting.md](docs/troubleshooting.md).
 

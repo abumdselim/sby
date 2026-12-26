@@ -28,6 +28,7 @@ export type ApiCode =
   | 'bad_request'
   | 'unauthorized'
   | 'quota_exceeded'
+  | 'feature_unavailable' // Pass 22: premium-only media, generic wording visitor-side
   | 'member_forbidden'
   | 'internal';
 

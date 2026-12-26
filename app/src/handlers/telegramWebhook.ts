@@ -6,8 +6,9 @@
 import type { Env, SiteRow, AccountRow, ChatMessageRow } from '../lib/types';
 import { timingSafeEqual } from '../lib/crypto';
 import { callBotApi, sanitizeForTelegram, escapeHtml, pickTelegramPhoto, isImageDocument, downloadTelegramFile, hasSupportedContent, hasUnsupportedMedia, pickOwnerMedia, type TgUpdate, type TgMessage, type OwnerMedia } from '../lib/telegram';
-import { MEDIA_MAX_BYTES, sniffForKind, putMedia, sanitizeMediaName, type MediaRef } from '../lib/media';
+import { MEDIA_MAX_BYTES, VIDEO_MAX_BYTES, maxBytesForKind, sniffForKind, putMedia, sanitizeMediaName, type MediaRef } from '../lib/media';
 import { nowIso, newId, ACCOUNT_USER_ID_RE, TEAM_INVITE_CODE_RE, MAX_TEAM_MEMBERS } from '../lib/types';
+import { planForSite } from '../lib/plan';
 import { handleBkashCallback, listPendingBkashClaims, operatorChatId } from './bkash';
 import type { OwnerPusher } from '../lib/ratelimit';
 import { jsonErr } from '../lib/types';
@@ -295,10 +296,16 @@ async function routeSharedMessage(
       return;
     }
 
-    // Photo / voice / PDF reply (Pass 17 + 19): bytes land in KV, the
-    // caption in D1 — same anchor, same isolation rules as a text reply.
+    // Photo / voice / PDF / video reply (Pass 17 + 19 + 22): media is
+    // PREMIUM — on a free site the caption (if any) is delivered as a normal
+    // text reply and the owner gets one explanation card, nothing is
+    // downloaded, no KV write.
     const media = pickOwnerMedia(msg);
     if (media) {
+      if ((await planForSite(env, target.site_id)) !== 'premium') {
+        await deliverFreeMediaReply(env, { siteId: target.site_id, sessionId: target.session_id, chatId, msg, token: env.AUTH_BOT_TOKEN });
+        return;
+      }
       await storeOwnerMedia(env, { siteId: target.site_id, sessionId: target.session_id, chatId, msg, token: env.AUTH_BOT_TOKEN, media });
       return;
     }
@@ -428,8 +435,8 @@ async function memberScopeExists(env: Env, chatId: number, fromId: number): Prom
   return !!row;
 }
 
-/** An owner/member sent something Standby can't deliver (video, sticker,
- *  animation, video note). One honest explanation card — no row, no
+/** An owner/member sent something Standby can't deliver (sticker,
+ *  animation). One honest explanation card — no row, no
  *  broadcast, and silence for strangers (they must learn nothing). */
 async function explainUnsupportedReply(env: Env, chatId: number, fromId: number): Promise<void> {
   const owner = await env.DB.prepare(
@@ -441,7 +448,7 @@ async function explainUnsupportedReply(env: Env, chatId: number, fromId: number)
   if (!owner && !member) return;
   await callBotApi('sendMessage', env.AUTH_BOT_TOKEN, {
     chat_id: chatId,
-    text: "Standby delivers text, photos, voice notes and PDF files through the chat — that message type can't be forwarded to the visitor. Reply with text, a photo, a voice note or a PDF and it goes straight through.",
+    text: "Standby delivers text, photos, voice notes, PDF files and videos through the chat — stickers and animations can't be forwarded to the visitor. Reply with text, a photo, a voice note, a PDF or a video and it goes straight through.",
   });
 }
 
@@ -746,13 +753,19 @@ async function routeMessage(env: Env, site: SiteRow, msg: TgMessage): Promise<vo
       });
       return;
     }
-    // Photo / voice / PDF reply (Pass 17 + 19): bytes land in KV, the
-    // caption in D1.
+    // Photo / voice / PDF / video reply (Pass 17 + 19 + 22) — bytes land in
+    // KV, the caption in D1. Media is premium: a free site (wizard sites
+    // included) gets the caption-as-text + explanation treatment.
     const media = pickOwnerMedia(msg);
     if (media) {
+      const siteToken = (await tokenFor(env, site)) ?? '';
+      if ((await planForSite(env, site.id)) !== 'premium') {
+        await deliverFreeMediaReply(env, { siteId: site.id, sessionId: target.session_id, chatId: site.owner_chat_id!, msg, token: siteToken });
+        return;
+      }
       await storeOwnerMedia(env, {
         siteId: site.id, sessionId: target.session_id, chatId: site.owner_chat_id!, msg,
-        token: (await tokenFor(env, site)) ?? '', media,
+        token: siteToken, media,
       });
       return;
     }
@@ -760,7 +773,7 @@ async function routeMessage(env: Env, site: SiteRow, msg: TgMessage): Promise<vo
       // Unsupported kind on this site's bot: same honest explanation.
       await callBotApi('sendMessage', (await tokenFor(env, site)) ?? '', {
         chat_id: site.owner_chat_id,
-        text: "Standby delivers text, photos, voice notes and PDF files through the chat — that message type can't be forwarded to the visitor. Reply with text, a photo, a voice note or a PDF and it goes straight through.",
+        text: "Standby delivers text, photos, voice notes, PDF files and videos through the chat — that message type can't be forwarded to the visitor. Reply with text, a photo, a voice note, a PDF or a video and it goes straight through.",
       });
       return;
     }
@@ -811,14 +824,58 @@ export async function tokenFor(env: Env, site: SiteRow): Promise<string | null> 
   return openSecret(env.MASTER_SECRET, site.telegram_bot_token);
 }
 
-/** Owner sent a PHOTO, VOICE note, audio file or DOCUMENT anchored to a
- *  customer message (Pass 17 + 19):
+/** FREE-site media reply (Pass 22): no download, no KV write. If the
+ *  reply carried a caption it is delivered as a normal text reply (the
+ *  words always survive), and the owner gets ONE explanation card with the
+ *  upgrade link — once per update is guaranteed by the webhook's own
+ *  processed_updates dedupe, this runs only inside a routed update. */
+async function deliverFreeMediaReply(
+  env: Env,
+  args: { siteId: string; sessionId: string; chatId: number; msg: TgMessage; token: string },
+): Promise<void> {
+  const host = env.WORKER_HOST ?? 'https://try.standby.im';
+  const acct = await env.DB.prepare(`SELECT user_id FROM accounts WHERE site_id = ?`)
+    .bind(args.siteId)
+    .first<{ user_id: string }>();
+  const upgrade = acct ? `${host}/premium/?user=${encodeURIComponent(acct.user_id)}` : `${host}/premium/`;
+
+  const caption = sanitizeForTelegram(args.msg.caption ?? '');
+  if (caption) {
+    const id = newId();
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO chat_messages
+         (id, site_id, session_id, role, text, telegram_message_id, delivery_status, created_at)
+         VALUES (?, ?, ?, 'owner', ?, NULL, 'read', ?)`,
+      ).bind(id, args.siteId, args.sessionId, caption, nowIso()),
+      env.DB.prepare(
+        `UPDATE chat_messages SET delivery_status = 'read'
+         WHERE site_id = ? AND session_id = ? AND role = 'visitor' AND delivery_status IN ('sent','delivered')`,
+      ).bind(args.siteId, args.sessionId),
+      env.DB.prepare(`UPDATE sessions SET last_message_at = ? WHERE id = ?`).bind(nowIso(), args.sessionId),
+    ]);
+    const stub = env.SESSION_ROOM.get(env.SESSION_ROOM.idFromName(args.sessionId)) as unknown as OwnerPusher;
+    await stub.pushOwnerMessage(caption, id, null).catch(() => undefined);
+  }
+
+  await callBotApi('sendMessage', args.token, {
+    chat_id: args.chatId,
+    text: caption
+      ? `Photos, files, voice notes and videos are a Premium feature. Your text reply was delivered.\nUpgrade → ${upgrade}`
+      : `Nothing was delivered — photos, files, voice notes and videos are a Premium feature.\nReply with text, or upgrade → ${upgrade}`,
+    disable_web_page_preview: true,
+  });
+}
+
+/** Owner sent a PHOTO, VOICE note, audio file, DOCUMENT or VIDEO anchored
+ *  to a customer message (Pass 17 + 19 + 22):
  *  getFile → download → re-sniff by kind → KV (`media:<id>`, 90-day TTL) →
  *  D1 row (media_kind + media_name) → widget push with the media ref.
  *  Degradation keeps the words: download fails / oversized / bytes don't
  *  match the kind → the caption still arrives as text with an emoji prefix.
- *  A non-PDF document can't be delivered at all: explanation to the owner,
- *  no row (nothing reached the visitor). */
+ *  Video cap 8 MB (Telegram's bot download limit is 20 MB — the refusal is
+ *  ours, stated honestly to the owner). A non-PDF document can't be
+ *  delivered at all: explanation to the owner, no row. */
 async function storeOwnerMedia(
   env: Env,
   args: {
@@ -832,7 +889,7 @@ async function storeOwnerMedia(
   },
 ): Promise<void> {
   const m = args.media;
-  let stored: { id: string; w: number; h: number; kind: 'photo' | 'voice' | 'file'; name: string | null; dur: number | null } | null = null;
+  let stored: { id: string; w: number; h: number; kind: 'photo' | 'voice' | 'file' | 'video'; name: string | null; dur: number | null } | null = null;
 
   // Genuine typing signal (Pass 20): media replies take real work (getFile →
   // download → KV) — the visitor's widget shows the typing indicator for
@@ -842,15 +899,25 @@ async function storeOwnerMedia(
   const roomStub = env.SESSION_ROOM.get(env.SESSION_ROOM.idFromName(args.sessionId)) as unknown as OwnerPusher;
   await roomStub.pushTyping().catch(() => undefined);
 
+  const cap = maxBytesForKind(m.kind);
   const d = await downloadTelegramFile(args.token, m.fileId);
-  if (d.ok && d.bytes && d.bytes.byteLength <= MEDIA_MAX_BYTES) {
+  if (d.ok && d.bytes && d.bytes.byteLength > cap && m.kind === 'video') {
+    // Oversized video: Telegram would fetch up to 20 MB — our store caps
+    // video at 8 MB so the KV budget stays bounded. Refuse the bytes, keep
+    // the words (the degrade below delivers the caption), explain once.
+    await callBotApi('sendMessage', args.token, {
+      chat_id: args.chatId,
+      text: `That video is over the 8 MB limit Standby can relay — the caption (if any) was delivered as text. Try a shorter clip, or describe it in a reply.`,
+    });
+  }
+  if (d.ok && d.bytes && d.bytes.byteLength <= cap) {
     const mime = sniffForKind(d.bytes, m.kind);
     if (mime) {
       const w = m.kind === 'photo' ? m.w : 0;
       const h = m.kind === 'photo' ? m.h : 0;
       const name = m.kind === 'file' ? sanitizeMediaName(m.name) : null;
-      const id = await putMedia(env, d.bytes, mime, w, h, { kind: m.kind, name, dur: m.kind === 'voice' ? m.dur : undefined });
-      stored = { id, w, h, kind: m.kind, name, dur: m.kind === 'voice' ? m.dur : null };
+      const id = await putMedia(env, d.bytes, mime, w, h, { kind: m.kind, name, dur: m.kind === 'voice' || m.kind === 'video' ? m.dur : undefined });
+      stored = { id, w, h, kind: m.kind, name, dur: m.kind === 'voice' || m.kind === 'video' ? m.dur : null };
     } else if (m.kind === 'file') {
       // The document's bytes are not a PDF — undeliverable, no row, explain.
       await callBotApi('sendMessage', args.token, {
@@ -866,7 +933,9 @@ async function storeOwnerMedia(
     ? `🎙 Voice message${caption ? ` — ${caption}` : ''}`
     : m.kind === 'file'
       ? `📎 ${sanitizeMediaName(m.name) ?? 'File'}${caption ? ` — ${caption}` : ''}`
-      : `📷 ${caption}`.trim();
+      : m.kind === 'video'
+        ? `🎬 Video${caption ? ` — ${caption}` : ''}`
+        : `📷 ${caption}`.trim();
   const text = stored ? caption : degrade;
   const id = newId();
   const now = nowIso();

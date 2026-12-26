@@ -39,6 +39,7 @@ beforeEach(async () => {
     env.DB.prepare(`DELETE FROM login_tokens`),
     env.DB.prepare(`DELETE FROM owner_quotas`),
     env.DB.prepare(`DELETE FROM message_stats`),
+    env.DB.prepare(`DELETE FROM quota_notices`),
   ]);
   // A claimed, shared-mode site (the default deployment topology) with the
   // owner quota row already present, so measured sends hit steady state.
@@ -422,5 +423,47 @@ describe('P5 gate #6 — measured capacity (synthetic load test)', () => {
       'siteL',
     );
     expect(membersForSite).not.toMatch(/\bSCAN\b/);
+  });
+
+  it('L8: plan-tier quota notices write ONLY on the 80th/100th message (Pass 22)', async () => {
+    // siteL has no accounts row → free plan, limit 100, warn at 80.
+    // seedSession inserts NO visitor message, so seeds are the whole count.
+    const sessionId = await seedSession();
+    const day = new Date().toISOString().slice(0, 10);
+    const notices = (): Promise<number> =>
+      env.DB.prepare(`SELECT COUNT(*) AS c FROM quota_notices`).first<{ c: number }>().then((r) => r?.c ?? 0);
+
+    /** Bring today's visitor-message count to exactly n. */
+    const topUpTo = async (n: number): Promise<void> => {
+      const cur = await env.DB.prepare(
+        `SELECT COUNT(*) AS c FROM chat_messages WHERE site_id='siteL' AND role='visitor' AND created_at >= ?`,
+      ).bind(`${day}T00:00:00`).first<{ c: number }>();
+      const need = n - (cur?.c ?? 0);
+      if (need <= 0) return;
+      await env.DB.prepare(
+        `INSERT INTO chat_messages (id, site_id, session_id, role, text, delivery_status, created_at)
+         WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i < ?)
+         SELECT hex(randomblob(16)), 'siteL', ?, 'visitor', 'seed', 'sent', ? FROM seq`,
+      ).bind(need, sessionId, new Date().toISOString()).run();
+    };
+
+    await topUpTo(79);
+    expect(await notices()).toBe(0);
+    const r80 = await postChat(sessionId, 'l8-80th');
+    expect(r80.status).toBe(200);
+    expect(await notices()).toBe(1); // exactly the 80% warning
+
+    await topUpTo(99);
+    const r100 = await postChat(sessionId, 'l8-100th');
+    expect(r100.status).toBe(200);
+    expect(await notices()).toBe(1); // nothing new on the 100th itself
+
+    const r101 = await postChat(sessionId, 'l8-101st');
+    expect(r101.status).toBe(200);
+    expect(((await r101.json()) as { soft_fail: boolean }).soft_fail).toBe(true);
+    expect(await notices()).toBe(2); // the limit notice fires once
+    const r102 = await postChat(sessionId, 'l8-102nd');
+    expect(r102.status).toBe(200);
+    expect(await notices()).toBe(2); // …and never again that day
   });
 });

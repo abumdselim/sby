@@ -96,6 +96,10 @@ async function setupBusiness(): Promise<{ userId: string; siteId: string; siteKe
   });
   expect(login.status).toBe(200);
   const ownerCookie = (login.headers.get('set-cookie') ?? '').split(';')[0]!;
+  // Pass 22 fixture change: media exchange is premium-only now — the
+  // business is flipped to premium right after binding. Every assertion in
+  // this suite is unchanged; only the fixture plan moved.
+  await env.DB.prepare(`UPDATE accounts SET plan = 'premium' WHERE site_id = ?`).bind(regBody.site_id).run();
   const site = await env.DB.prepare(`SELECT site_key FROM sites WHERE id = ?`).bind(regBody.site_id).first<{ site_key: string }>();
   return { userId: regBody.user_id, siteId: regBody.site_id, siteKey: site!.site_key, ownerCookie };
 }
@@ -121,7 +125,10 @@ function sharedUpdate(opts: { fromId: number; chatId: number; text?: string; rep
     message.document = { file_id: 'dgg1', ...(opts.document as Record<string, string>) };
     if (opts.caption !== undefined) message.caption = opts.caption;
   }
-  if (opts.video) message.video = { file_id: 'vid1' };
+  if (opts.video) {
+    message.video = { file_id: 'vid1', duration: 9, width: 640, height: 480 };
+    if (opts.caption !== undefined) message.caption = opts.caption;
+  }
   if (opts.sticker) message.sticker = { file_id: 'stk1' };
   if (opts.replyTo) message.reply_to_message = { message_id: opts.replyTo };
   return new Request('https://example.com/api/telegram-shared-webhook', {
@@ -385,16 +392,24 @@ describe('VA — owner media replies (shared bot)', () => {
     expect(row!.media_id).toBeNull();
   });
 
-  it('VA10 owner VIDEO reply (unsupported) → NO row is ever created', async () => {
+  it('VA10 owner VIDEO reply (Pass 22: video is a supported premium kind) → degrade row keeps the caption', async () => {
     const biz = await setupBusiness();
     const sessionId = await seedVisitorMessage(biz);
 
-    const res = await SELF.fetch(sharedUpdate({ fromId: OWNER, chatId: OWNER, video: true, replyTo: 4242 }));
+    const res = await SELF.fetch(sharedUpdate({ fromId: OWNER, chatId: OWNER, video: true, caption: 'a tour', replyTo: 4242 }));
     expect(res.status).toBe(200);
 
-    const count = await env.DB.prepare(`SELECT COUNT(*) AS c FROM chat_messages WHERE session_id = ?`)
-      .bind(sessionId).first<{ c: number }>();
-    expect(count!.c).toBe(1); // the seeded visitor message only — nothing broadcast
+    // Telegram is unreachable here → the download degrades; the words survive
+    // with the 🎬 prefix (nothing lost silently). Before Pass 22 video was
+    // unsupported and produced NO row — that behavior intentionally changed
+    // when video became a premium media kind; stickers/animation still make
+    // no row (VA11).
+    const row = await env.DB.prepare(
+      `SELECT text, media_id FROM chat_messages WHERE session_id = ? AND role = 'owner'`,
+    ).bind(sessionId).first<{ text: string; media_id: string | null }>();
+    expect(row).not.toBeNull();
+    expect(row!.text).toBe('🎬 Video — a tour');
+    expect(row!.media_id).toBeNull();
   });
 
   it('VA11 unsupported media from a stranger → no rows, redelivery deduped', async () => {

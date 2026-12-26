@@ -46,6 +46,22 @@
   .item .side { font-size: 11.5px; color: var(--muted); text-align: right; flex: 0 0 auto; }
   .badge { display: inline-block; background: rgba(27,124,247,.15); color: #7db8ff; border-radius: 999px;
            font-size: 11px; padding: 2px 8px; margin-top: 3px; }
+  .badge.warn { background: rgba(245,184,75,.14); color: #f5c46b; }
+  .badge.limit { background: rgba(248,113,113,.14); color: #ff9d9d; }
+  /* usage meter (Pass 22) */
+  .usage { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+  .usage .row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 9px; }
+  .usage b { font-size: 13.5px; }
+  .usage .num { font-size: 13.5px; color: var(--muted); }
+  .usage .num b { color: var(--text); font-weight: 700; }
+  .usage .bar { height: 7px; border-radius: 999px; background: var(--bg); border: 1px solid var(--border); overflow: hidden; }
+  .usage .bar i { display: block; height: 100%; border-radius: 999px; background: var(--accent); transition: width .4s; }
+  .usage .bar i.warn { background: #F5B84B; }
+  .usage .bar i.limit { background: #f87171; }
+  .usage .reset { font-size: 11.5px; color: var(--muted); margin-top: 8px; }
+  .usage a.up { display: block; text-align: center; text-decoration: none; margin-top: 11px; background: var(--gold, #F5B84B);
+                 color: #1a1204; font-weight: 800; border-radius: 11px; padding: 11px; font-size: 14px; }
+  .usage .unl { color: #4ade80; font-weight: 700; }
   .empty { text-align: center; color: var(--muted); padding: 40px 20px; font-size: 14px; }
   /* transcript */
   .chat-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
@@ -417,7 +433,31 @@
     api('/admin/api/report?site_id=' + encodeURIComponent(state.siteId)).then(function (b) {
       if (!b.ok) throw new Error();
       var t = b.totals || {};
+      // Usage meter (Pass 22): today's visitor messages vs the plan's daily
+      // limit. Premium renders Unlimited — no number. Free: amber at 80%,
+      // red at 100% with a Get Premium tap for OWNERS only (members answer
+      // chats; billing belongs to the owner).
+      var usage = '';
+      var limit = b.daily_limit;
+      if (limit == null) {
+        usage = '<div class="usage"><div class="row"><b>Messages today</b>' +
+          '<span class="num"><span class="unl">Unlimited</span> · Premium</span></div>' +
+          '<div class="reset">Fair use applies — resets 00:00 UTC</div></div>';
+      } else {
+        var used = Math.max(0, t.messages_today || 0);
+        var pct = Math.min(100, Math.round((used / limit) * 100));
+        var cls = pct >= 100 ? ' limit' : pct >= 80 ? ' warn' : '';
+        usage = '<div class="usage"><div class="row"><b>Messages today</b>' +
+          '<span class="num"><b>' + used + '</b> / ' + limit + ' · Free plan</span></div>' +
+          '<div class="bar"><i class="' + (cls ? cls.replace(' ', '') : '') + '" style="width:' + pct + '%"></i></div>' +
+          '<div class="reset">Resets 00:00 UTC · your replies never count</div>' +
+          (pct >= 80 && state.role === 'owner'
+            ? '<a class="up" href="/premium/' + (state.userId ? '?user=' + encodeURIComponent(state.userId) : '') + '">Get Premium → unlimited messages</a>'
+            : '') +
+          '</div>';
+      }
       view.innerHTML =
+        usage +
         '<div id="obwrap"></div>' +
         '<div class="grid">' +
         '<div class="stat"><b>' + (t.messages_today || 0) + '</b><span>messages today</span></div>' +
@@ -581,8 +621,9 @@
         '<div style="font-size:12px;color:var(--muted)">' +
         (v.email ? '✉ ' + esc(v.email) + ' · ' : '') + (v.phone ? '☎ ' + esc(v.phone) : '') + '</div></div></div>';
       var msgs = (b.messages || []).map(function (m) {
+        var flag = m.quota_skipped ? ' · <span style="color:#f5c46b">not notified — daily limit</span>' : '';
         return '<div class="bub ' + m.role + '">' + esc(m.text) +
-          '<div class="t">' + fmtTime(m.created_at) + (m.via_member ? ' · via ' + esc(m.via_member) : '') + '</div></div>';
+          '<div class="t">' + fmtTime(m.created_at) + (m.via_member ? ' · via ' + esc(m.via_member) : '') + flag + '</div></div>';
       }).join('');
       view.innerHTML = head + '<div class="transcript">' + msgs + '</div>' +
         '<div class="replyrow"><input id="replytext" maxlength="2000" placeholder="Reply as ' + esc(state.role === 'member' ? (state.memberName || 'member') : (state.business || 'owner')) + '…">' +
@@ -733,9 +774,14 @@
       if (b.plan !== 'premium') {
         view.innerHTML =
           html +
-          '<div class="teamcard"><h3>🫂 Team answering</h3>' +
-          '<p>One business, many operators: everyone on your team gets the customer messages in their own Telegram, and each reply goes straight to that visitor. Up to ' + (b.member_limit || 9) + ' members plus you.</p>' +
-          '<div class="code" style="text-align:center">⭐ Premium feature</div>' +
+          '<div class="teamcard"><h3>⭐ Premium</h3>' +
+          '<ul class="feats" style="list-style:none;margin:10px 0 2px">' +
+          '<li style="padding:5px 0 5px 22px;position:relative"><span style="position:absolute;left:2px;color:#4ade80">✓</span><b>Unlimited messages</b> — no daily cap on your customer chats</li>' +
+          '<li style="padding:5px 0 5px 22px;position:relative"><span style="position:absolute;left:2px;color:#4ade80">✓</span><b>Photos, files, voice notes &amp; video</b> — both directions</li>' +
+          '<li style="padding:5px 0 5px 22px;position:relative"><span style="position:absolute;left:2px;color:#4ade80">✓</span><b>Team answering</b> — you + ' + (b.member_limit || 9) + ' members, each in their own Telegram</li>' +
+          '<li style="padding:5px 0 5px 22px;position:relative"><span style="position:absolute;left:2px;color:#4ade80">✓</span><b>More businesses</b> — one Telegram account, several sites, one-tap switching</li>' +
+          '</ul>' +
+          '<div class="code" style="text-align:center">Everything above is Premium</div>' +
           (isMember ? '' :
             '<a class="abtn" id="getpremium" style="display:block;text-align:center;text-decoration:none;margin-top:12px;background:var(--gold,#F5B84B);color:#1a1204" href="/premium/' +
             (state.userId ? '?user=' + encodeURIComponent(state.userId) : '') + '">Get Premium →</a>' +

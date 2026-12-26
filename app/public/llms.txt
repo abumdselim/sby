@@ -3,7 +3,10 @@
 > A chat widget for any website that delivers visitor messages to the owner's
 > Telegram — visitors chat on the site, the owner answers from Telegram,
 > replies are routed back to the exact visitor by anchored reply, photos,
-> voice notes and PDF files flow both ways. One Cloudflare Worker on the free tier.
+> voice notes, PDF files and video flow both ways. One Cloudflare Worker on
+> the free tier. Two plans: Free (100 visitor messages/day, text only) and
+> Premium (unlimited messages under fair use, all media kinds, teams,
+> multiple businesses).
 
 ## Install with an AI agent
 
@@ -23,7 +26,7 @@ hashes only in D1; rotate/revoke anytime.
 
 ## Operator pages
 
-- `/` — landing and pricing story
+- `/` — landing, plan cards + Free-vs-Premium comparison, pricing story
 - `/register/` — hosted signup (business name, logo, password → sb-… user ID)
 - `/install/` — "Install with AI" prompt + MCP config + manual snippet
 - `/demo/` — live demo of the widget on a fake customer site

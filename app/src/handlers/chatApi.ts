@@ -11,11 +11,12 @@ import type { Env, SiteRow, SiteConfigRow, SessionRow, ChatMessageRow, VisitorRo
 import { ApiError, jsonOk, jsonErr, newId, newSiteKey, nowIso } from '../lib/types';
 import { ipHash, sealSecret } from '../lib/crypto';
 import { sanitizeText, CLIENT_TEXT_CAP } from '../lib/sanitize';
-import { sendOwnerNotification, sendOwnerMediaNotification, type OwnerMediaPayload } from '../lib/telegram';
+import { sendOwnerNotification, sendOwnerMediaNotification, callBotApi, type OwnerMediaPayload } from '../lib/telegram';
 import { checkLimits, SESSION_LIMITS, IP_LIMITS, NEW_SESSION_COOLDOWN, MEDIA_SESSION_LIMITS, MEDIA_IP_LIMITS } from '../lib/ratelimit';
 import type { RoomApi, RateLimiter } from '../lib/ratelimit';
 import { enqueueOutbox, enqueueOutboxStmt } from '../lib/outbox';
-import { MEDIA_ID_RE, MEDIA_MAX_BYTES, mediaKey, sniffForKind, clampDim, clampDur, putMedia, sanitizeMediaName, kindFromMeta, type MediaMeta, type MediaKind } from '../lib/media';
+import { MEDIA_ID_RE, MEDIA_MAX_BYTES, maxBytesForKind, mediaKey, sniffForKind, clampDim, clampDur, putMedia, sanitizeMediaName, kindFromMeta, type MediaMeta, type MediaKind } from '../lib/media';
+import { planForSite, dailyLimitFor, warnThreshold, FREE_DAILY_MESSAGES } from '../lib/plan';
 import { tokenFor } from './telegramWebhook';
 
 const HISTORY_CAP = 25;
@@ -43,6 +44,10 @@ export async function handleBootstrap(request: Request, env: Env): Promise<Respo
 
   const cfg = await lookupConfig(env, site.id);
   const offline = isOfflineNow(cfg);
+
+  // Plan capability (Pass 22): media buttons exist only on premium sites.
+  // Nothing else about the plan reaches the visitor — no limit, no wording.
+  const media = (await planForSite(env, site.id)) === 'premium';
 
   // Session restored from a signed cookie set HERE — never from a client-sent
   // session id, so sessions can't be hijacked by guessing.
@@ -74,6 +79,7 @@ export async function handleBootstrap(request: Request, env: Env): Promise<Respo
     color: cfg.accent_color,
     position: cfg.position,
     offline,
+    capabilities: { media },
     session_id: sessionId ?? null,
     visitor_name: visitorName,
     history: history.map(serializeMessage),
@@ -103,6 +109,15 @@ export async function handleChatPost(request: Request, env: Env): Promise<Respon
   const site = await lookupSite(env, body.site_key);
   if (!site || !site.is_active) throw new ApiError(404, 'invalid_site_key', 'unknown site');
   const cfg = await lookupConfig(env, site.id);
+
+  // Media is Premium-only (Pass 22): a media_id on a free site is rejected
+  // BEFORE any write, with a generic error — the visitor is the business's
+  // customer, never our buyer, so the words carry no plan wording. A cached
+  // old widget that still shows the buttons simply fails the upload; text
+  // keeps working.
+  if (body.media_id && (await planForSite(env, site.id)) !== 'premium') {
+    throw new ApiError(403, 'feature_unavailable', 'feature unavailable');
+  }
 
   // Text hygiene (schema/length layer). A photo may travel without a
   // caption; a text-only message still needs text.
@@ -161,17 +176,25 @@ export async function handleChatPost(request: Request, env: Env): Promise<Respon
     if (!cd.allowed) throw new ApiError(429, 'rate_limited', 'Slow down a little', cd.retryAfterMs);
   }
 
-  // Owner quota — enforced BEFORE any write; visitor never sees billing state.
-  const quota = await ownerQuotaFor(env, site);
+  // Daily visitor-message limit by plan (Pass 22) — enforced BEFORE any
+  // write; the visitor never sees billing state. Operator override: an
+  // owner_quotas row with an explicit non-default value wins (see plan.ts).
+  const { plan, limit } = await dailyLimitFor(env, site);
   const day = nowIso().slice(0, 10);
   const usedToday = await env.DB.prepare(
     `SELECT COUNT(*) AS c FROM chat_messages WHERE site_id = ? AND role = 'visitor' AND created_at >= ?`,
   )
     .bind(site.id, `${day}T00:00:00`)
     .first<{ c: number }>();
-  if ((usedToday?.c ?? 0) >= quota) {
-    // soft-fail: normal 200, message stored, but no Telegram notification
-    await insertVisitorMessage(env, site, cfg, { sessionId, text, clientMessageId: body.client_message_id ?? null, name: body.name ?? null, email, phone, pageUrl: body.page_url ?? null, mediaId: body.media_id ?? null, notify: false });
+  const used = usedToday?.c ?? 0;
+
+  if (used >= limit) {
+    // Over the limit: the message is still STORED (nothing is ever lost) and
+    // flagged quota_skipped so the dashboards show "not notified — daily
+    // limit"; the visitor still gets a normal 200. The owner gets exactly
+    // ONE notice per site per UTC day (dedupe: quota_notices, never KV).
+    await insertVisitorMessage(env, site, cfg, { sessionId, text, clientMessageId: body.client_message_id ?? null, name: body.name ?? null, email, phone, pageUrl: body.page_url ?? null, mediaId: body.media_id ?? null, notify: false, quotaSkipped: true });
+    await quotaNotice(env, site, plan, limit, day, 'limit');
     return jsonOk({ delivered: false, soft_fail: true });
   }
 
@@ -186,6 +209,14 @@ export async function handleChatPost(request: Request, env: Env): Promise<Respon
     mediaId: body.media_id ?? null,
     notify: true,
   });
+
+  // One-time 80% warning on the Free plan (message 80 of 100): fires when
+  // THIS message crosses the threshold, deduped per site per day. The write
+  // only happens on that exact message, so the per-message budgets hold.
+  const threshold = warnThreshold(limit, plan);
+  if (threshold !== null && used + 1 === threshold) {
+    await quotaNotice(env, site, plan, limit, day, 'warn80');
+  }
 
   const res = jsonOk({
     message_id: stored.messageId,
@@ -208,8 +239,9 @@ interface InsertArgs {
   email: string | null;
   phone: string | null;
   pageUrl: string | null;
-  mediaId: string | null; // media message (photo / voice / file)
+  mediaId: string | null; // media message (photo / voice / file / video)
   notify: boolean;
+  quotaSkipped?: boolean; // stored over the daily limit — flagged, never lost
 }
 
 interface LoadedMedia {
@@ -286,9 +318,9 @@ export async function insertVisitorMessage(
   stmts.push(
     env.DB.prepare(
       `INSERT INTO chat_messages
-       (id, site_id, session_id, role, text, client_message_id, telegram_message_id, delivery_status, media_id, media_w, media_h, media_kind, media_name, created_at)
-       VALUES (?, ?, ?, 'visitor', ?, ?, NULL, 'sent', ?, ?, ?, ?, ?, ?)`,
-    ).bind(messageId, site.id, args.sessionId, args.text, args.clientMessageId, args.mediaId, media?.w ?? null, media?.h ?? null, media?.kind ?? null, media?.name ?? null, now),
+       (id, site_id, session_id, role, text, client_message_id, telegram_message_id, delivery_status, media_id, media_w, media_h, media_kind, media_name, quota_skipped, created_at)
+       VALUES (?, ?, ?, 'visitor', ?, ?, NULL, 'sent', ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(messageId, site.id, args.sessionId, args.text, args.clientMessageId, args.mediaId, media?.w ?? null, media?.h ?? null, media?.kind ?? null, media?.name ?? null, args.quotaSkipped ? 1 : 0, now),
     env.DB.prepare(`UPDATE sessions SET last_message_at = ? WHERE id = ?`).bind(now, args.sessionId),
   );
   await env.DB.batch(stmts);
@@ -435,13 +467,16 @@ function serializeMessage(m: ChatMessageRow): Record<string, unknown> {
   };
 }
 
-// ---- media upload + serve (Pass 17 photos, Pass 19 voice + files) ----
-// POST /api/chat/media?site_key=…&kind=photo|voice|file&w=…&h=…&name=…&dur=…
-//   body = RAW bytes (≤2 MB). kind defaults to photo — a Pass 17 widget
-//   still cached in a visitor's page keeps working unchanged.
+// ---- media upload + serve (Pass 17 photos, Pass 19 voice + files, Pass 22 video) ----
+// POST /api/chat/media?site_key=…&kind=photo|voice|file|video&w=…&h=…&name=…&dur=…
+//   body = RAW bytes (≤2 MB; video ≤8 MB). kind defaults to photo — a Pass 17
+//   widget still cached in a visitor's page keeps working unchanged.
 //   photo → sniff JPEG/PNG/WebP (widget pre-resizes to ≤1280px JPEG)
 //   voice → sniff OggS/EBML/MP3/WAV/ftyp (MediaRecorder output)
 //   file  → sniff %PDF- … the one document kind
+//   video → sniff MP4/MOV (ftyp video brands) / WebM with a video track
+// PREMIUM ONLY (Pass 22): a free site is rejected with a generic 403 BEFORE
+// any KV write or D1 row — the visitor never sees plan wording.
 // Raw body keeps the handler tiny. Auth = the signed session cookie
 // (bootstrap sets it), rate limits live in the same DOs as text messages.
 export async function handleMediaUpload(request: Request, env: Env): Promise<Response> {
@@ -453,6 +488,13 @@ export async function handleMediaUpload(request: Request, env: Env): Promise<Res
   const sessionId = await readSessionCookie(request, site.id, env);
   if (!sessionId) throw new ApiError(401, 'unauthorized', 'no session');
 
+  // Media is Premium-only: gate BEFORE any KV/D1 write and before the DO
+  // limits. Generic error, no plan wording — the visitor is the business's
+  // customer, not our buyer.
+  if ((await planForSite(env, site.id)) !== 'premium') {
+    throw new ApiError(403, 'feature_unavailable', 'feature unavailable');
+  }
+
   const room = env.SESSION_ROOM.get(env.SESSION_ROOM.idFromName(sessionId)) as unknown as RoomApi;
   const sessRes = await checkLimits(room, 'media', MEDIA_SESSION_LIMITS);
   if (!sessRes.allowed) throw new ApiError(429, 'rate_limited', 'Too many attachments', sessRes.retryAfterMs);
@@ -462,16 +504,22 @@ export async function handleMediaUpload(request: Request, env: Env): Promise<Res
   if (!ipRes.allowed) throw new ApiError(429, 'rate_limited', 'Too many attachments from your network', ipRes.retryAfterMs);
 
   const kindParam = url.searchParams.get('kind') ?? 'photo';
-  const kind: MediaKind = kindParam === 'voice' ? 'voice' : kindParam === 'file' ? 'file' : 'photo';
+  const kind: MediaKind =
+    kindParam === 'voice' ? 'voice' : kindParam === 'file' ? 'file' : kindParam === 'video' ? 'video' : 'photo';
 
   const bytes = new Uint8Array(await request.arrayBuffer());
   if (!bytes.length) throw new ApiError(400, 'bad_request', 'empty body');
-  if (bytes.length > MEDIA_MAX_BYTES) throw new ApiError(400, 'bad_request', 'attachment too large (max 2 MB)');
+  const cap = maxBytesForKind(kind);
+  if (bytes.length > cap) {
+    throw new ApiError(400, 'bad_request', `attachment too large (max ${Math.round(cap / (1024 * 1024))} MB)`);
+  }
   const mime = sniffForKind(bytes, kind);
   if (!mime) {
     const hint = kind === 'photo'
       ? 'unsupported type (JPEG, PNG or WebP only)'
-      : kind === 'voice' ? 'unsupported audio (Ogg, WebM, MP3, WAV or M4A only)' : 'unsupported type (PDF only)';
+      : kind === 'voice' ? 'unsupported audio (Ogg, WebM, MP3, WAV or M4A only)'
+      : kind === 'video' ? 'unsupported video (MP4, MOV or WebM only)'
+      : 'unsupported type (PDF only)';
     throw new ApiError(400, 'bad_request', hint);
   }
 
@@ -534,23 +582,61 @@ export function isOfflineNow(cfg: SiteConfigRow): boolean {
   return a <= b ? cur >= a && cur < b : cur >= a || cur < b;
 }
 
-async function ownerQuotaFor(env: Env, site: SiteRow): Promise<number> {
-  if (site.owner_telegram_user_id === null) return 1000;
-  const q = await env.DB.prepare(
-    `INSERT INTO owner_quotas (telegram_user_id) VALUES (?)
-     ON CONFLICT(telegram_user_id) DO NOTHING;
-     SELECT messages_per_day FROM owner_quotas WHERE telegram_user_id = ?`,
-  ).bind(site.owner_telegram_user_id, site.owner_telegram_user_id);
-  // D1 .prepare().all() returns only the last statement's rows; use two calls.
-  await env.DB.prepare(
-    `INSERT INTO owner_quotas (telegram_user_id) VALUES (?) ON CONFLICT(telegram_user_id) DO NOTHING`,
+/** The plan-tier limit notices (Pass 22). Deduped per site per UTC day
+ *  with quota_notices (INSERT OR IGNORE, changes==1 is the send gate) —
+ *  NEVER KV. The write only happens on the 80th message (warn80, free
+ *  only) and on the first over-limit message (limit), so the L1–L7
+ *  per-message write budgets are untouched. Free wording points at
+ *  Premium; premium wording (fair-use cap) never mentions upgrading.
+ *  Notices go to the owner chat only (premium teams: the owner, not
+ *  members). */
+async function quotaNotice(
+  env: Env,
+  site: SiteRow,
+  plan: 'free' | 'premium',
+  limit: number,
+  day: string,
+  kind: 'warn80' | 'limit',
+): Promise<void> {
+  if (site.owner_chat_id === null) return; // unclaimed site: no chat to notify
+  const seen = await env.DB.prepare(
+    `INSERT OR IGNORE INTO quota_notices (site_id, day, kind) VALUES (?, ?, ?)`,
   )
-    .bind(site.owner_telegram_user_id)
+    .bind(site.id, day, kind)
     .run();
-  const row = await env.DB.prepare(`SELECT messages_per_day FROM owner_quotas WHERE telegram_user_id = ?`)
-    .bind(site.owner_telegram_user_id)
-    .first<{ messages_per_day: number }>();
-  return row?.messages_per_day ?? 1000;
+  if ((seen.meta?.changes ?? 0) === 0) return; // already notified today
+
+  const token = site.is_shared ? env.AUTH_BOT_TOKEN : await tokenFor(env, site);
+  if (!token) return;
+  const host = env.WORKER_HOST ?? 'https://try.standby.im';
+  const acct = await env.DB.prepare(`SELECT user_id FROM accounts WHERE site_id = ?`)
+    .bind(site.id)
+    .first<{ user_id: string }>();
+  const upgrade = acct ? `${host}/premium/?user=${encodeURIComponent(acct.user_id)}` : `${host}/premium/`;
+
+  let text: string;
+  if (kind === 'warn80') {
+    // Free only, message 80 of 100 — professional and short.
+    text =
+      `You've used 80 of today's ${limit} messages on the Free plan. ` +
+      `At ${limit + 1} new messages stop arriving in Telegram until 00:00 UTC — everything is still saved in your dashboard. ` +
+      `Upgrade to Premium for unlimited messages → ${upgrade}`;
+  } else if (plan === 'free') {
+    text =
+      `You've reached today's ${limit}-message limit on the Free plan. ` +
+      `New messages are saved — read and reply to them in your dashboard. ` +
+      `The limit resets at 00:00 UTC. ` +
+      `Upgrade to Premium for unlimited messages → ${upgrade}`;
+  } else {
+    // Premium fair-use cap: NO upgrade wording — support instead.
+    text =
+      `You've reached today's fair-use message cap for this business (${limit}). ` +
+      `New messages are saved — read and reply to them in your dashboard; the cap resets at 00:00 UTC. ` +
+      `If this is your normal daily volume, contact support so we can look at it with you.`;
+  }
+  // A plain sendMessage, not the notification card: there is no visitor
+  // message to reply under — the ↩ anchor line would be a lie here.
+  await callBotApi('sendMessage', token, { chat_id: site.owner_chat_id, text, disable_web_page_preview: true });
 }
 
 // ---- session cookie (HMAC-signed, per-site namespaced) ----
