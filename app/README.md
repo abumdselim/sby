@@ -42,13 +42,14 @@ app/
     register/                hosted-flow signup (business name, logo, password)
     reset/                   self-serve password reset (code via the shared bot)
     premium/                 premium checkout page (Buy button → the provider link; graceful fallback until wired)
+    demo/                    live demo — a fake client site with the widget embedded exactly as a customer installs it
     mini/                    Telegram Mini App dashboard (Telegram initData auto-login + password gate, member mode, Team tab)
     widget.js                embed loader (one script tag)
     widget/                  iframe chat app (vanilla JS, optional lead details)
     admin/                   dashboard SPA (hash routing, vanilla JS)
     index.html               landing · 404.html
   tests/                     vitest suite, in-Workers runtime (123 tests incl. the load test)
-  WORKLOG.md                 phase-by-phase build log (P0–P7 + passes 2–11)
+  WORKLOG.md                 phase-by-phase build log (P0–P7 + passes 2–12)
   docs/                      getting-started · self-hosting · customizing · telegram-best-practices · api · troubleshooting · launch-runbook
 ```
 

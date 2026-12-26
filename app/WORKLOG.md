@@ -222,3 +222,11 @@ The Deferred list's last line: "the webhook that auto-upgrades is deployed; what
 
 - The checkout page itself at a payment provider — **the repo side is complete** (page + config endpoint + webhook): what remains is purely the operator's provider account (create a hosted checkout, set `PREMIUM_CHECKOUT_URL`/`PREMIUM_PRICE_LABEL`, point its webhook at `/api/payments/webhook` with `X-Payment-Secret`).
 
+## Pass 12 — live demo page + measured live E2E (2026-12-26)
+
+"ক্লায়েন্টের সাইটে উইজেট কীভাবে দেখাবে" — answered with a page instead of prose: `/demo/` is a fake client shop (Bengal Coffee Roasters) that embeds the widget the exact way a customer installs it, plus a live end-to-end check of the production pipeline.
+
+- ✅ `public/demo/index.html`: a self-contained fake client site (own palette/serif type — deliberately NOT the Standby look, so it reads as "your site"), the two-line embed snippet displayed in a code block, and the **real** widget installed with the seeded demo site's site_key. The launcher, iframe chat, WS push and poll fallback all run against production from the page itself. Landing footer links it.
+- ✅ Live E2E measured on try.standby.im (sandbox → production): `POST /api/register` issued a fresh business (user_id + site_key + snippet in one response) → visitor `bootstrap` → two `POST /api/chat` messages on one cookie session (same session id — continuity works) → `poll` returns the history → D1 check: both messages landed in `pending_notifications` with `last_error: 'site unclaimed'` — the exact designed behavior for a business that hasn't bound its owner chat yet (the outbox delivers the moment the owner claims; the cron drain retries on its 5-min cadence). Telegram side verified: `getMe` → @standbyimbot, `getWebhookInfo` → shared webhook registered with the secret, 0 pending updates, no last error. Test business then deleted from D1 (sites cascade; the two outbox rows removed explicitly — `pending_notifications` has no FK by design).
+- ✅ No code-path changes (static page only) — the 123-test suite and L1–L7 write budgets are untouched.
+

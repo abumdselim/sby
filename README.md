@@ -14,7 +14,8 @@ This repo contains the full documentation set **and the built product**:
   upgrade), and the `/premium/` checkout page (Pass 11 — set
   `PREMIUM_CHECKOUT_URL` and the Buy button goes live). Deployed live at
   **https://try.standby.im** (register: `/register/`, Mini App: `/mini/`,
-  premium: `/premium/`, legacy dashboard: `/admin/`). Build log:
+  premium: `/premium/`, live widget demo: `/demo/`, legacy dashboard:
+  `/admin/`). Build log:
   `app/WORKLOG.md`; runbook: `app/docs/troubleshooting.md`; launch plan:
   `app/docs/launch-runbook.md`.
 - The folders below are the documentation it was built from.

@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bengal Coffee Roasters — Standby demo</title>
+<meta name="description" content="A fake client site showing the Standby chat widget embedded exactly the way a customer would install it.">
+<link rel="icon" type="image/png" href="/brand/favicon.png">
+<style>
+  :root { --ink:#15202B; --paper:#FAF6F0; --card:#FFFFFF; --accent:#B4552D; --muted:#6B7686; --border:#E5DFD5; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: Georgia, 'Times New Roman', serif; background: var(--paper); color: var(--ink);
+         line-height: 1.6; -webkit-font-smoothing: antialiased; }
+  header { background: var(--ink); color: #fff; padding: clamp(1.2rem, 3vw, 2rem) clamp(1rem, 4vw, 2.5rem);
+           display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  header h1 { font-size: clamp(1.1rem, 3vw, 1.5rem); font-weight: 700; letter-spacing: .3px; }
+  header span { color: #C9A227; font-style: italic; font-size: clamp(.8rem, 2vw, .95rem); }
+  .hero { padding: clamp(2.5rem, 8vw, 5rem) clamp(1rem, 4vw, 2.5rem); max-width: 900px; margin: 0 auto;
+          text-align: center; }
+  .hero h2 { font-size: clamp(1.8rem, 6vw, 3.2rem); font-weight: 700; line-height: 1.15; }
+  .hero p { color: var(--muted); max-width: 560px; margin: 1rem auto 0; font-size: clamp(1rem, 2.5vw, 1.15rem); }
+  .cta { display: inline-block; margin-top: 1.6rem; background: var(--accent); color: #fff; text-decoration: none;
+         padding: .8rem 1.6rem; border-radius: 999px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+         font-weight: 700; font-size: .95rem; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; max-width: 960px;
+          margin: 0 auto; padding: 0 clamp(1rem, 4vw, 2.5rem) 3rem; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+  .card .pic { height: 120px; display: flex; align-items: center; justify-content: center; font-size: 2.6rem; }
+  .card h3 { font-size: 1.05rem; padding: .9rem 1.1rem .2rem; }
+  .card p { color: var(--muted); font-size: .9rem; padding: 0 1.1rem 1.1rem; }
+  .card em { color: var(--accent); font-weight: 700; font-style: normal; }
+  section.note { background: var(--ink); color: #E6EDF7; padding: clamp(2rem, 6vw, 3.5rem) clamp(1rem, 4vw, 2.5rem); }
+  section.note .inner { max-width: 760px; margin: 0 auto; }
+  section.note h2 { font-size: clamp(1.3rem, 4vw, 1.8rem); margin-bottom: .6rem; }
+  section.note p { color: #9FB0C6; font-size: .98rem; }
+  pre { background: #0B111C; border: 1px solid #1E293B; color: #7db8ff; border-radius: 12px; padding: 14px 16px;
+        margin-top: 1rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: clamp(.68rem, 2vw, .82rem);
+        line-height: 1.55; white-space: pre-wrap; word-break: break-all; overflow-x: auto; }
+  footer { text-align: center; color: var(--muted); font-size: .85rem; padding: 1.6rem 1rem 2.4rem;
+           font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+  footer a { color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Bengal Coffee Roasters</h1>
+  <span>est. 2019 · Dhaka</span>
+</header>
+
+<div class="hero">
+  <h2>Small-batch coffee, roasted this week.</h2>
+  <p>We roast on Tuesdays and ship on Wednesdays. Questions about beans, grind size, or delivery? Tap the blue button — we answer from Telegram, usually in under a minute.</p>
+  <a class="cta" href="#beans">See this week's beans</a>
+</div>
+
+<div class="grid" id="beans">
+  <div class="card"><div class="pic">☕</div><h3>Sylhet Highland</h3><p>Washed, medium roast. Cocoa and orange zest. <em>৳ 850 / 250g</em></p></div>
+  <div class="card"><div class="pic">🌱</div><h3>Bandarban Natural</h3><p>Sun-dried, light roast. Berry-forward, sweet finish. <em>৳ 920 / 250g</em></p></div>
+  <div class="card"><div class="pic">🥛</div><h3>Cha-Blend Espresso</h3><p>Built for milk. Cardamom undertone, thick crema. <em>৳ 780 / 250g</em></p></div>
+</div>
+
+<section class="note">
+  <div class="inner">
+    <h2>🔌 This is a Standby demo</h2>
+    <p>Everything above pretends to be a client's shop — but the chat button at the corner is <b>the real Standby widget</b>, embedded the exact way a customer installs it: one config line and one script tag, nothing else. Try it: send a message and the shop's owner gets it in Telegram instantly; the reply lands back right here.</p>
+    <pre>&lt;script&gt;
+  window.STANDBY = { siteKey: "&lt;your-site-key&gt;" };
+&lt;/script&gt;
+&lt;script src="https://try.standby.im/widget.js" defer&gt;&lt;/script&gt;</pre>
+  </div>
+</section>
+
+<footer>Copy for your own site from the Standby dashboard · <a href="/">What is Standby?</a></footer>
+
+<!-- The real embed, exactly as a client would paste it (this site's key): -->
+<script>
+  window.STANDBY = { siteKey: "HcPOAshUP86hy03BxcQC41tIAp" };
+</script>
+<script src="/widget.js" defer></script>
+</body>
+</html>
