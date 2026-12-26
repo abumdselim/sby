@@ -60,17 +60,29 @@ wrong entry deletes the code, so guessing stops being useful. Rate-limited
 ```
 
 ### `GET /api/premium/checkout`
-Public, sessionless config read that powers the **Buy** button (Pass 11): the `/premium/` page and the Mini App Team tab fetch it on load. Returns the operator's provider checkout link and price line — both come from optional non-secret Worker vars (`PREMIUM_CHECKOUT_URL`, `PREMIUM_PRICE_LABEL`), so wiring a provider needs zero code changes. A malformed or non-HTTPS `PREMIUM_CHECKOUT_URL` is served as `null` (the pages then show the fallback: redeem a code / ask in the bot) — a checkout link can never open a scheme like `javascript:`. No DB reads, no rate limit, no secrets.
+Public, sessionless config read that powers the **Buy** button (Pass 11) and the **manual bKash** flow (Pass 21): the `/premium/` page and the Mini App Team tab fetch it on load. Returns the operator's provider checkout link, price line and bKash receiving config — all come from optional non-secret Worker vars (`PREMIUM_CHECKOUT_URL`, `PREMIUM_PRICE_LABEL`, `BKASH_NUMBER`, `BKASH_TYPE`), so wiring either payment path needs zero code changes. A malformed or non-HTTPS `PREMIUM_CHECKOUT_URL` is served as `null` (the page then shows the other path / fallback) — a checkout link can never open a scheme like `javascript:`. No DB reads, no rate limit, no secrets.
 ```json
-{ "ok": true, "url": "https://buy.stripe.com/…", "price": "$5 / month" }
+{ "ok": true, "url": "https://buy.stripe.com/…", "price": "৳500 / month", "bkash": { "number": "01712345678", "type": "personal" } }
 ```
-Unset:
+Unset (either half is independently optional):
 ```json
-{ "ok": true, "url": null, "price": null }
+{ "ok": true, "url": null, "price": null, "bkash": null }
 ```
 
 ### `POST /api/payments/webhook`
 Provider-agnostic purchase confirmation (auto-premium). Header `X-Payment-Secret` must match the `PAYMENT_WEBHOOK_SECRET` Worker secret (constant-time check). Body `{event_id, user_id, note?}`: `event_id` is the provider's event/charge id **and the idempotency key**; `user_id` names the registered business the purchase upgrades. Effects: the account flips to `premium`, one ledger row lands in `payment_events`, a **pre-redeemed** code row lands in `premium_codes` (note `payment:<event_id>` — it can never be re-redeemed), and the owner gets a best-effort Telegram DM. Unknown `user_id` → `404` (the provider retries and surfaces the mapping misconfiguration). Responses: `{plan:'premium'}` | `{duplicate:true}` (provider retry) | `{already:true}` (second payment for an already-premium business — recorded, not re-applied). Any provider (Stripe/Paddle/Telegram Payments) can be wired by pointing its webhook here; only the checkout page at the provider remains. Rate limits: none — the secret is the gate, same trust level as `SHARED_WEBHOOK_SECRET`.
+
+### `POST /api/premium/bkash-claim`
+Manual bKash verification (Pass 21) — the Bangladesh-native way to buy premium, no payment provider. The buyer sends the fee to the operator's bKash number by hand, then submits the transaction id and time: body `{user_id, trx_id, amount?, sender?, sent_at}`. Validation: `user_id` must be a registered business (`404` otherwise); `trx_id` is normalized to UPPERCASE and must be 8–12 letters/digits (the bKash confirmation SMS format); `amount` optional digits; `sender` optional BD mobile; `sent_at` is the local date-time from the confirmation (`2026-12-26T14:32`), must be within the last 7 days. The row lands `pending` in `bkash_claims` — **`trx_id` is UNIQUE: one bKash transaction can ever upgrade one business once** (a replayed screenshot → `409`), and one live pending claim per user (`400`). If `OPERATOR_CHAT_ID` is set, the operator's Telegram gets a claim card with ✅/❌ buttons; `/bkash` to the bot re-lists pending claims anytime. Approving grants premium through the same audit path (pre-redeemed `premium_codes` row, note `bkash:<trx_id>`, welcome DM). Rate limit: 5/hour per IP.
+```json
+{ "ok": true, "claim_id": "…", "status": "pending" }
+```
+
+### `GET /api/premium/bkash-status?user_id=sb-…`
+Latest claim for the business — the `/premium/` page shows “under review / approved / declined” on load. Returns `{status:null}` when the buyer never claimed. Rate limit: 30/10 min per IP.
+```json
+{ "ok": true, "status": "pending", "trx_id": "9H2K5F7Q2M", "created_at": "…", "reviewed_at": null }
+```
 
 ## Visitor API (used by the widget)
 
@@ -287,14 +299,20 @@ from Telegram).
 ## Premium plan (self-serve codes)
 
 Premium lifts the one-Telegram-one-business rule and enables team answering. It
-is activated by a prepaid code: the operator mints codes with
-`node scripts/mint-premium.mjs <count> --remote` (unguessable `pm-…`, same
-alphabet as user ids) and the owner redeems one in the Mini App's **Team** tab
-— `POST /admin/api/redeem {site_id, code}`. Owner-only; the code is consumed
-once and recorded against the business (`premium_codes.redeemed_by`), and
-racing businesses on one code can only produce one winner. A payment provider
-can later mint codes automatically without changing the redemption path.
-Revoking a code: set `revoked_at` on its row before it is redeemed.
+can be activated three ways, all landing in the same `premium_codes` audit trail:
+
+* **Manual bKash (Pass 21, primary for Bangladesh)** — the buyer sends money to
+  the operator's bKash number and submits the TrxID + time at `/premium/`; the
+  operator verifies against their own bKash statement and taps ✅ in Telegram.
+* **Prepaid code** — the operator mints codes with
+  `node scripts/mint-premium.mjs <count> --remote` (unguessable `pm-…`, same
+  alphabet as user ids) and the owner redeems one in the Mini App's **Team** tab
+  — `POST /admin/api/redeem {site_id, code}`. Owner-only; the code is consumed
+  once and recorded against the business (`premium_codes.redeemed_by`), and
+  racing businesses on one code can only produce one winner. Revoking a code:
+  set `revoked_at` on its row before it is redeemed.
+* **Payment-provider webhook (Pass 10, optional)** — a provider confirms the
+  purchase and the plan flips automatically, no human in the loop.
 
 ## Rate limits (enforced in Durable Objects, never KV)
 
@@ -310,4 +328,6 @@ Revoking a code: set `revoked_at` on its row before it is redeemed.
 | password reset confirm | 10 per 10 min per IP |
 | change password | 5 per 10 min per IP |
 | message length | 2,000 chars client cap, 3,500 server cap |
+| bKash claim submit | 5 per hour per IP (one pending claim per user) |
+| bKash status check | 30 per 10 min per IP |
 | owner quota | 3 sites, 1,000 visitor messages/day (soft) |

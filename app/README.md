@@ -29,7 +29,8 @@ app/
       chatApi.ts             visitor bootstrap/send/poll + media upload/serve — photos, voice notes, PDF files (idempotent, cookie sessions, lead details, team fan-out)
       accountsApi.ts         hosted flow: register, business logo, Mini App password + initData login, password reset
       paymentsWebhook.ts     provider-agnostic purchase webhook (auto premium, idempotent by event id)
-      premiumApi.ts          GET /api/premium/checkout — the Buy button's config read (Pass 11)
+      premiumApi.ts          GET /api/premium/checkout — Buy button + bKash config read (Pass 11 + 21)
+      bkash.ts                manual bKash verification: claim submit, status, operator ✅/❌ review via the shared bot (Pass 21)
       wsUpgrade.ts           WebSocket upgrade → SessionRoom DO
       adminApi.ts            dashboard API: magic-link/password/initData sessions (owner + member roles), wizard, sites, customers, report, team
       scheduled.ts           cron: outbox drain (owner + team copies), stats rollup, dedupe prune
@@ -39,11 +40,11 @@ app/
     do/
       sessionRoom.ts         SessionRoom DO (hibernating WS, event log, rate windows)
       ipGuard.ts             IpGuard DO (per-IP sliding window)
-  migrations/                0001 schema · 0002 webhook+outbox · 0003 admin · 0004 login · 0005 shared bot · 0006 write-diet · 0007 accounts · 0008 team · 0009 member mini · 0010 self-service (password reset + premium codes) · 0011 payment events · 0012 media (photos) · 0013 api keys (AI agents) · 0014 media kinds (voice + PDF)
+  migrations/                0001 schema · 0002 webhook+outbox · 0003 admin · 0004 login · 0005 shared bot · 0006 write-diet · 0007 accounts · 0008 team · 0009 member mini · 0010 self-service (password reset + premium codes) · 0011 payment events · 0012 media (photos) · 0013 api keys (AI agents) · 0014 media kinds (voice + PDF) · 0015 bKash claims
   public/
     register/                hosted-flow signup (business name, logo, password)
     reset/                   self-serve password reset (code via the shared bot)
-    premium/                 premium checkout page (Buy button → the provider link; graceful fallback until wired)
+    premium/                 premium page: manual bKash card (send money → TrxID+time claim), provider Buy button if wired, graceful fallback
     demo/                    live demo — a fake client site with the widget embedded exactly as a customer installs it
     mini/                    Telegram Mini App dashboard (Telegram initData auto-login + password gate, member mode, Team tab)
     widget.js                embed loader (chat-bubble icon, spring open/close animation, one script tag)
@@ -52,7 +53,7 @@ app/
     llms.txt                 agent-readable product map
     admin/                   dashboard SPA (hash routing, vanilla JS)
     index.html               landing (international SaaS, English) · 404.html
-  tests/                     vitest suite, in-Workers runtime (163 tests incl. the load test)
+  tests/                     vitest suite, in-Workers runtime (176 tests incl. the load test)
   WORKLOG.md                 phase-by-phase build log (P0–P7 + passes 2–12)
   docs/                      getting-started · self-hosting · customizing · telegram-best-practices · api · troubleshooting · launch-runbook
 ```
@@ -72,7 +73,7 @@ Rules:
 - A user ID already bound to another chat can never be re-bound (anti-hijack, same rule as site claims).
 - Abuse guards: registration 3/hour/IP, Mini App password logins 5/10min/IP (initData logins 30/10min/IP — one per app launch), password resets 5 requests + 10 confirms per 10 min/IP, passwords PBKDF2-SHA256 (100k iterations) — never stored or logged in plaintext.
 - **Self-serve password reset**: `/reset/` sends a 6-digit code to the account's bound Telegram chat (no email provider, no new secret); the code is stored as an HMAC, lives 15 minutes, and five wrong entries kill it. A signed-in owner changes the password from **Home → 🔑 Password** (current password required).
-- **Premium is self-serve too**: the operator mints prepaid codes (`node scripts/mint-premium.mjs`), the owner redeems one in the Mini App's **Team** tab — instant, one code = one business, once. Online checkout lives at `/premium/` (Pass 11): once the operator sets `PREMIUM_CHECKOUT_URL`, its Buy button opens the provider's hosted checkout and Pass 10's webhook applies the upgrade automatically; until then the page shows the graceful fallback (redeem a code / ask in the bot).
+- **Premium is self-serve, three ways**: **manual bKash** (Pass 21, primary for Bangladesh — the buyer sends the fee to the operator's bKash number by hand, submits the TrxID + time at `/premium/`, and the operator verifies from Telegram with one tap); **prepaid codes** (`node scripts/mint-premium.mjs`, redeemed in the Mini App's **Team** tab — instant, one code = one business, once); **online checkout** (`/premium/` + `PREMIUM_CHECKOUT_URL` → provider webhook applies the upgrade automatically). All three write the same `premium_codes` audit trail.
 - Visitors can volunteer name/email/phone in the widget ("＋ Contact details") — stored on the visitor row, shown in dashboards and transcripts.
 
 ## The one invariant (R1)
@@ -124,7 +125,10 @@ npx wrangler deploy
 | `assets.run_worker_first` | `[/api/*, /admin/*]` — dynamic routes must invoke the Worker |
 | `vars.WORKER_HOST` | Public origin used to build webhook URLs and snippets |
 | `vars.PREMIUM_CHECKOUT_URL` | Optional (Pass 11): provider checkout link the `/premium/` Buy button opens — must be `https:`; unset → the page shows its fallback |
-| `vars.PREMIUM_PRICE_LABEL` | Optional: free-form price line on `/premium/`, e.g. `$5 / month` |
+| `vars.PREMIUM_PRICE_LABEL` | Optional: free-form price line on `/premium/`, e.g. `৳500 / month` |
+| `vars.BKASH_NUMBER` | Optional (Pass 21): the bKash receiving number shown on `/premium/` — buyers Send Money to it by hand |
+| `vars.BKASH_TYPE` | Optional: `personal` (Send Money, default) or `agent` (Cash Out) |
+| `vars.OPERATOR_CHAT_ID` | Optional (Pass 21): numeric Telegram chat id — bKash claim cards arrive there with ✅/❌ buttons; `/bkash` to the bot lists the queue |
 | `d1_databases[0]` | `DB` → `standby-db` (source of truth) + `migrations_dir` |
 | `kv_namespaces[0]` | `CACHE` → read-mostly site-config cache |
 | `durable_objects` | `SESSION_ROOM` (SessionRoom) + `IP_GUARD` (IpGuard) |
@@ -160,7 +164,7 @@ Dashboard settings (site → Configure): `greeting`, `accent_color`, `position` 
 
 **I forgot my password — do I need the operator?** No. Open `/reset/` (or the link under the Mini App login form), enter your user ID, and a 6-digit code lands in the Telegram chat bound to that account. Enter it with a new password on the same page — you are signed in immediately. The code is stored as an HMAC, lives 15 minutes, and five wrong entries cancel it. Signed in already? Change it from **Home → 🔑 Password** (current password required).
 
-**How do I get premium without talking to anyone?** Two self-serve paths. With a prepaid code: the operator mints them (`node scripts/mint-premium.mjs`), you enter the code in the Mini App's **Team** tab and the business upgrades instantly — team answering, more businesses per Telegram account. One code upgrades one business, once. Or online checkout: the **Get Premium** button on the Team tab (and `/premium/` on the web) opens the provider's hosted checkout — the operator wires it by setting `PREMIUM_CHECKOUT_URL` (plus an optional `PREMIUM_PRICE_LABEL`); the provider's webhook then applies the upgrade automatically. See [docs/troubleshooting.md](docs/troubleshooting.md).
+**How do I get premium without talking to anyone?** Three self-serve paths. **bKash** (primary in Bangladesh): open `/premium/` (the Team tab's **Get Premium →** button links there with your user id prefilled), Send Money to the shown bKash number, then submit the TrxID + time from the confirmation SMS — as soon as the operator verifies the payment, premium activates and you get a Telegram message. **Prepaid code**: the operator mints them (`node scripts/mint-premium.mjs`), you enter the code in the Mini App's **Team** tab and the business upgrades instantly — one code upgrades one business, once. **Online checkout**: the Buy button on `/premium/` opens the provider's hosted checkout — the operator wires it by setting `PREMIUM_CHECKOUT_URL`; the provider's webhook then applies the upgrade automatically. See [docs/troubleshooting.md](docs/troubleshooting.md).
 
 **How do AI agents install Standby?** Standby speaks agent natively: `GET /api/agent/manifest` is a machine-readable spec any AI can follow, `/api/agent/v1/*` is a Bearer-key REST API (site info, snippet, config, test message, verify-install, health), and `/mcp` is a stateless streamable-HTTP MCP server with 7 `standby_*` tools. Owners generate an API key (`sbk_…`, HMAC-hashed, one per account, rotate/revoke anytime) in the Mini App **Team** tab → 🤖 Install with AI, and copy the ready-made prompt from **/install/**. The agent injects the snippet, configures the greeting, verifies the page, and sends a live test message to the owner's Telegram.
 

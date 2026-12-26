@@ -10,6 +10,7 @@ import { handlePaymentsWebhook } from './handlers/paymentsWebhook';
 import { handleBootstrap, handleChatPost, handlePoll, handleMediaUpload, handleMediaGet } from './handlers/chatApi';
 import { handleAccountsApi } from './handlers/accountsApi';
 import { handlePremiumCheckout } from './handlers/premiumApi';
+import { handleBkashClaim, handleBkashStatus } from './handlers/bkash';
 import { handleAgentApi } from './handlers/agentApi';
 import { handleMcp } from './handlers/mcp';
 import { handleWsUpgrade } from './handlers/wsUpgrade';
@@ -90,6 +91,16 @@ export default {
       }
       if (path === '/api/premium/checkout' && request.method === 'GET') {
         const res = await handlePremiumCheckout(env);
+        logLine(path, null, started, res.status);
+        return res;
+      }
+      if (path === '/api/premium/bkash-claim' && request.method === 'POST') {
+        const res = await handleBkashClaim(request, env);
+        logLine(path, null, started, res.status);
+        return res;
+      }
+      if (path === '/api/premium/bkash-status' && request.method === 'GET') {
+        const res = await handleBkashStatus(request, env);
         logLine(path, null, started, res.status);
         return res;
       }

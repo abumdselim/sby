@@ -1,21 +1,21 @@
-// Standby — premium checkout config (Pass 11): the buy half of Pass 10's
-// webhook. The last Deferred item said it plainly: "the webhook that
-// auto-upgrades is deployed; what remains is provider configuration + the
-// buy button."
-//
+// Standby — premium checkout config (Pass 11) + manual bKash config (Pass 21).
 //   GET /api/premium/checkout
-//   → { ok: true, url: string|null, price: string|null }
+//   → { ok: true, url: string|null, price: string|null, bkash: {number,type}|null }
 //
-// The operator points the Worker at their provider's hosted checkout by
-// setting ONE non-secret var (PREMIUM_CHECKOUT_URL) — the /premium/ page and
-// the Mini App's Team tab read this endpoint and render the Buy button.
-// No DB, no session, no secrets: a public config read that costs one row
-// nowhere. A malformed or non-HTTPS URL is served as null (the page then
-// shows the graceful fallback) — a checkout link must never open an
-// arbitrary scheme like javascript: or data:.
+// Two ways to sell premium, one public endpoint, zero D1 reads:
+//   * Provider checkout (Pass 11) — PREMIUM_CHECKOUT_URL + PREMIUM_PRICE_LABEL
+//     vars; the /premium/ page renders the Buy button.
+//   * Manual bKash (Pass 21) — BKASH_NUMBER + BKASH_TYPE (+ OPERATOR_CHAT_ID for
+//     claim cards); the page renders the send-money instructions + the
+//     TrxID/time claim form. The owner's call: no provider account, buyers
+//     Send Money to the bKash number by hand, submit the transaction id +
+//     time, and the operator verifies from Telegram.
+// Both halves are independent and optional; unset vars are a normal state
+// (null), never an error, and the page falls back to redeem-a-code.
 
 import type { Env } from '../lib/types';
 import { jsonOk } from '../lib/types';
+import { bkashConfigFor } from './bkash';
 
 export function premiumCheckoutFor(env: Env): { url: string | null; price: string | null } {
   const raw = (env.PREMIUM_CHECKOUT_URL ?? '').trim();
@@ -34,5 +34,5 @@ export function premiumCheckoutFor(env: Env): { url: string | null; price: strin
 
 export async function handlePremiumCheckout(env: Env): Promise<Response> {
   const { url, price } = premiumCheckoutFor(env);
-  return jsonOk({ url, price });
+  return jsonOk({ url, price, bkash: bkashConfigFor(env) });
 }

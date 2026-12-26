@@ -9,6 +9,7 @@
   :root {
     --accent: #1B7CF7; --bg: #0B111C; --card: #131C2E; --border: #1E293B;
     --text: #E6EDF7; --muted: #8FA3C0; --gold: #F5B84B; --ok: #4ade80;
+    --danger: #f87171; --bkash: #E2136E;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -43,12 +44,43 @@
   ol.steps { margin: 12px 0 0; padding-left: 0; list-style: none; counter-reset: s; }
   ol.steps li { position: relative; counter-increment: s; padding: 7px 0 7px 36px; font-size: 13.5px; }
   ol.steps li::before { content: counter(s); position: absolute; left: 0; top: 7px; width: 24px; height: 24px;
-                        border-radius: 50%; background: rgba(27,124,247,.16); color: #7db8ff; font-weight: 700;
+                        border-radius: 50%; background: rgba(226,19,110,.14); color: #ff7fb5; font-weight: 700;
                         display: flex; align-items: center; justify-content: center; font-size: 12.5px; }
   a.tglink { display: block; text-align: center; background: #2AABEE; color: #fff; border-radius: 12px;
              padding: 13px; font-weight: 700; text-decoration: none; margin-top: 14px; font-size: 15px; }
   a.redeemlink { color: #7db8ff; font-size: 13.5px; display: inline-block; margin-top: 10px; }
   .fallback { display: none; }
+  /* ---- Pass 21: manual bKash ---- */
+  .bkashcard { display: none; border-color: rgba(226,19,110,.45); }
+  .bkhead { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .bklogo { width: 26px; height: 26px; border-radius: 7px; background: var(--bkash); color: #fff;
+            font-weight: 800; font-size: 13px; display: flex; align-items: center; justify-content: center; }
+  .bknumber { font-size: 1.5rem; font-weight: 800; letter-spacing: .5px; text-align: center;
+              background: var(--bg); border: 1px dashed var(--bkash); color: #ff9dc4;
+              border-radius: 12px; padding: 13px 10px; margin: 10px 0; font-family: ui-monospace, Menlo, monospace; }
+  .bkaction { color: var(--muted); font-size: 13px; text-align: center; }
+  .bkaction b { color: var(--text); }
+  form.bkform { margin-top: 14px; }
+  form.bkform label { display: block; font-size: 12.5px; color: var(--muted); margin: 10px 0 4px; }
+  form.bkform label .opt { color: #5b6b87; }
+  form.bkform input { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+              border-radius: 10px; padding: 11px 12px; font-size: 14.5px; outline: none; }
+  form.bkform input:focus { border-color: var(--bkash); }
+  form.bkform input::placeholder { color: #5b6b87; }
+  form.bkform .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  #trx { text-transform: uppercase; font-family: ui-monospace, Menlo, monospace; letter-spacing: 1px; }
+  button.submit { display: block; width: 100%; margin-top: 16px; background: var(--bkash); color: #fff;
+    border: 0; border-radius: 12px; padding: 13px; font-size: 15px; font-weight: 800; cursor: pointer; }
+  button.submit:hover { filter: brightness(1.1); }
+  button.submit:disabled { background: var(--border); color: var(--muted); cursor: default; }
+  .bkresult { margin-top: 12px; border-radius: 12px; padding: 13px 14px; font-size: 13.5px; display: none; }
+  .bkresult.pending { display: block; background: rgba(74,222,128,.09); border: 1px solid rgba(74,222,128,.35); color: #b7f3cd; }
+  .bkresult.error { display: block; background: rgba(248,113,113,.09); border: 1px solid rgba(248,113,113,.35); color: #ffc2c2; }
+  .bkresult .t { font-weight: 700; display: block; margin-bottom: 3px; }
+  .bkstatus { margin-top: 12px; border-radius: 12px; padding: 12px 14px; font-size: 13.5px; display: none; }
+  .bkstatus.show { display: block; background: rgba(27,124,247,.09); border: 1px solid rgba(27,124,247,.35); color: #bcd9ff; }
+  .bkstatus.approved { background: rgba(74,222,128,.09); border-color: rgba(74,222,128,.35); color: #b7f3cd; }
+  .bkstatus.rejected { background: rgba(248,113,113,.09); border-color: rgba(248,113,113,.35); color: #ffc2c2; }
 </style>
 </head>
 <body>
@@ -68,6 +100,47 @@
     </ul>
   </div>
 
+  <!-- Pass 21: the manual bKash flow — send money by hand, submit the TrxID + time -->
+  <div class="card pricebox bkashcard" id="bkashcard">
+    <div class="bkhead"><span class="bklogo">b</span><span style="font-weight:700">Pay with bKash</span></div>
+    <div class="price" id="bkprice">Premium</div>
+    <div class="per" id="bkper">per business, per month</div>
+
+    <div class="bkaction" id="bkaction"><b>Send Money</b> to this bKash number:</div>
+    <div class="bknumber" id="bknumber">01XXXXXXXXX</div>
+    <div style="text-align:center"><button class="ghostbtn" id="copybk">Copy number</button><span class="copied" id="bkcopied">copied</span></div>
+
+    <ol class="steps">
+      <li>Send the fee from your bKash app to the number above.</li>
+      <li>Copy the <b>TrxID</b> from the confirmation SMS/app.</li>
+      <li>Fill the form below — we verify against our statement and activate premium.</li>
+    </ol>
+
+    <form class="bkform" id="bkform">
+      <label for="fuid">Your user ID</label>
+      <input id="fuid" name="fuid" placeholder="sb-xxxxxxxxx" autocomplete="off" spellcheck="false">
+      <label for="ftrx">bKash TrxID <span style="color:#5b6b87">(from the confirmation SMS)</span></label>
+      <input id="ftrx" name="ftrx" placeholder="9H2K5F7Q2M" maxlength="12" autocomplete="off" spellcheck="false">
+      <div class="row2">
+        <div>
+          <label for="famount">Amount sent (৳)</label>
+          <input id="famount" name="famount" inputmode="numeric" placeholder="500" maxlength="6">
+        </div>
+        <div>
+          <label for="fsent">Date &amp; time sent</label>
+          <input id="fsent" name="fsent" type="datetime-local">
+        </div>
+      </div>
+      <label for="fsender">Your bKash number <span class="opt">(optional — speeds up verification)</span></label>
+      <input id="fsender" name="fsender" inputmode="numeric" placeholder="01712345678" maxlength="14">
+      <button class="submit" type="submit" id="bksubmit">Submit for verification</button>
+      <div class="bkstatus" id="bkstatus"></div>
+      <div class="bkresult" id="bkresult"></div>
+    </form>
+
+    <p class="fine">Verification is manual: as soon as our bKash statement confirms your payment, premium activates — usually within a few hours. You’ll get a Telegram message the moment it does.</p>
+  </div>
+
   <div class="card pricebox" id="pricebox">
     <div class="price" id="price">Premium</div>
     <div class="per" id="per">per business, per month</div>
@@ -85,8 +158,8 @@
   </div>
 
   <div class="card" id="uidcard" style="display:none">
-    <h3>🪪 Keep this handy at checkout</h3>
-    <p style="font-size:13.5px;color:var(--muted)">The checkout asks for your <b>user ID</b> — that’s how we know which business to upgrade. Enter it exactly as shown:</p>
+    <h3>🪪 Keep this handy</h3>
+    <p style="font-size:13.5px;color:var(--muted)">Your <b>user ID</b> identifies your business at checkout and in the bKash form. Enter it exactly as shown:</p>
     <div class="uid" id="uid">sb-…</div>
     <div style="text-align:center"><button class="ghostbtn" id="copyuid">Copy user ID</button><span class="copied" id="copied">copied</span></div>
     <p class="fine">You’ll also find it in the bot’s welcome message and on the dashboard Home.</p>
@@ -98,34 +171,141 @@
 <script>
 (function () {
   var qs = new URLSearchParams(location.search);
-  var uid = (qs.get('user') || '').trim();
+  var uid = (qs.get('user') || '').trim().toLowerCase();
   if (/^sb-[a-z2-9]{9}$/i.test(uid)) {
-    document.getElementById('uid').textContent = uid.toLowerCase();
+    document.getElementById('uid').textContent = uid;
     document.getElementById('uidcard').style.display = '';
+    document.getElementById('fuid').value = uid;
   }
 
   function flash(el) { el.classList.add('show'); setTimeout(function () { el.classList.remove('show'); }, 1400); }
-  var copyBtn = document.getElementById('copyuid');
-  if (copyBtn) copyBtn.addEventListener('click', function () {
-    navigator.clipboard.writeText(document.getElementById('uid').textContent).then(function () {
-      flash(document.getElementById('copied'));
+  function bindCopy(btnId, getText, copiedId) {
+    var btn = document.getElementById(btnId);
+    if (btn) btn.addEventListener('click', function () {
+      var t = getText();
+      (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () {
+        flash(document.getElementById(copiedId));
+      }).catch(function () {});
     });
-  });
+  }
+  bindCopy('copyuid', function () { return document.getElementById('uid').textContent; }, 'copied');
+  bindCopy('copybk', function () { return document.getElementById('bknumber').textContent.replace(/\s/g, ''); }, 'bkcopied');
 
   var tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
   var buyBtn = document.getElementById('buy');
+  var bkCard = document.getElementById('bkashcard');
+  var bkStatus = document.getElementById('bkstatus');
 
+  // datetime-local default = now, local time
+  try {
+    var now = new Date();
+    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    document.getElementById('fsent').value = now.toISOString().slice(0, 16);
+  } catch (e) {}
+
+  // ---- existing-claim status (only meaningful with ?user=) ----
+  if (uid && document.getElementById('fsent').value) {
+    fetch('/api/premium/bkash-status?user_id=' + encodeURIComponent(uid))
+      .then(function (r) { return r.json(); })
+      .then(function (b) {
+        if (!b || !b.ok || !b.status) return;
+        if (b.status === 'pending') {
+          bkStatus.className = 'bkstatus show';
+          bkStatus.innerHTML = '<b>⏳ A claim is already under review</b> — submitted ' +
+            String(b.created_at || '').replace('T', ' ').slice(0, 16) + '. You’ll get a Telegram message the moment it’s verified.';
+        } else if (b.status === 'approved') {
+          bkStatus.className = 'bkstatus show approved';
+          bkStatus.textContent = '✅ Your bKash payment was verified — premium is active. Thank you!';
+        } else if (b.status === 'rejected') {
+          bkStatus.className = 'bkstatus show rejected';
+          bkStatus.textContent = '❌ The last claim was declined. Double-check the TrxID, amount and time, then submit again.';
+        }
+      }).catch(function () {});
+  }
+
+  // ---- claim form ----
+  var form = document.getElementById('bkform');
+  var trx = document.getElementById('ftrx');
+  if (trx) trx.addEventListener('input', function () {
+    // uppercase + strip anything that isn't a letter/digit as they type
+    var pos = trx.selectionStart;
+    var v = trx.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    trx.value = v;
+    try { trx.setSelectionRange(pos, pos); } catch (e) {}
+  });
+
+  if (form) form.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var out = document.getElementById('bkresult');
+    out.className = 'bkresult';
+    var btn = document.getElementById('bksubmit');
+    var payload = {
+      user_id: document.getElementById('fuid').value.trim().toLowerCase(),
+      trx_id: trx.value.trim().toUpperCase(),
+      amount: document.getElementById('famount').value.trim(),
+      sender: document.getElementById('fsender').value.trim(),
+      sent_at: document.getElementById('fsent').value
+    };
+    if (!/^sb-[a-z2-9]{9}$/.test(payload.user_id)) {
+      out.className = 'bkresult error';
+      out.innerHTML = '<span class="t">User ID needed</span>Enter your user ID (sb-…) — it is on the bot welcome message and the dashboard Home.';
+      return;
+    }
+    if (!/^[A-Z0-9]{8,12}$/.test(payload.trx_id)) {
+      out.className = 'bkresult error';
+      out.innerHTML = '<span class="t">TrxID needed</span>Copy the transaction id from the bKash confirmation SMS — 8–12 letters/digits.';
+      return;
+    }
+    if (!payload.sent_at) {
+      out.className = 'bkresult error';
+      out.innerHTML = '<span class="t">Time needed</span>When did you send the money? The confirmation SMS shows the date and time.';
+      return;
+    }
+    btn.disabled = true; btn.textContent = 'Submitting…';
+    fetch('/api/premium/bkash-claim', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload)
+    }).then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
+      .then(function (res) {
+        btn.disabled = false; btn.textContent = 'Submit for verification';
+        if (res.s === 200 && res.b && res.b.ok) {
+          out.className = 'bkresult pending';
+          out.innerHTML = '<span class="t">✅ Submitted — pending verification</span>Your TrxID and time are in the queue. As soon as our bKash statement confirms the payment, premium activates and you get a Telegram message. Nothing more to do.';
+          if (bkStatus) { bkStatus.className = 'bkstatus show'; bkStatus.innerHTML = '<b>⏳ Claim under review</b> — usually done within a few hours.'; }
+        } else {
+          out.className = 'bkresult error';
+          out.innerHTML = '<span class="t">' + ((res.b && res.b.error && res.b.error.code === 'rate_limited') ? 'Too many tries' : 'Not accepted') + '</span>' +
+            ((res.b && res.b.error && res.b.error.message) ? res.b.error.message : 'Check the fields and try again.');
+        }
+      }).catch(function () {
+        btn.disabled = false; btn.textContent = 'Submit for verification';
+        out.className = 'bkresult error';
+        out.innerHTML = '<span class="t">Network problem</span>Try again in a moment.';
+      });
+  });
+
+  // ---- checkout config: bKash first (the owner's primary), provider second ----
   fetch('/api/premium/checkout')
     .then(function (r) { return r.json(); })
     .then(function (b) {
       if (!b || !b.ok) throw new Error();
       if (b.price) {
         document.getElementById('price').textContent = b.price;
+        document.getElementById('bkprice').textContent = b.price;
+        document.getElementById('bkper').style.display = 'none';
         document.getElementById('per').style.display = 'none';
-      } else {
-        document.getElementById('price').textContent = 'Premium';
       }
-      if (b.url) {
+      if (b.bkash && b.bkash.number) {
+        bkCard.style.display = 'block';
+        document.getElementById('bknumber').textContent = b.bkash.number;
+        document.getElementById('bkaction').innerHTML = b.bkash.type === 'agent'
+          ? '<b>Cash Out</b> to this bKash agent number:'
+          : '<b>Send Money</b> to this bKash number:';
+        // the provider path (if also set) turns into the secondary card
+        document.getElementById('buyhint').textContent = 'Prefer a card? The provider checkout upgrades automatically — or use bKash above.';
+      }
+      if (b.url && !b.bkash) {
         buyBtn.disabled = false;
         buyBtn.textContent = 'Upgrade now →';
         buyBtn.addEventListener('click', function (ev) {
@@ -137,7 +317,7 @@
       } else {
         buyBtn.style.display = 'none';
         document.getElementById('buyhint').style.display = 'none';
-        document.getElementById('fallback').style.display = 'block';
+        if (!b.bkash) document.getElementById('fallback').style.display = 'block';
       }
     })
     .catch(function () {

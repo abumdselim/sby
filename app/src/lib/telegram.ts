@@ -103,9 +103,17 @@ export function pickTelegramPhoto(msg: TgMessage): TgPhotoSize | null {
   return null;
 }
 
+export interface TgCallbackQuery {
+  id: string;
+  from: { id: number; first_name?: string; username?: string };
+  message?: { message_id: number; chat: { id: number; type: string } };
+  data?: string; // button payload — Standby's: 'bkc:<id>' approve / 'bkx:<id>' reject (Pass 21)
+}
+
 export interface TgUpdate {
   update_id: number;
   message?: TgMessage;
+  callback_query?: TgCallbackQuery;
 }
 
 const TG_SEND_CEILING = 3500; // Telegram's own cap is 4096; ours is lower.

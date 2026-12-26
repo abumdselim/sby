@@ -32,6 +32,11 @@ export default defineConfig(async () => {
             // are covered by mutating these bindings inside the tests.
             PREMIUM_CHECKOUT_URL: 'https://buy.example.com/standby-premium',
             PREMIUM_PRICE_LABEL: '$5 / month',
+            // Pass 21: manual bKash defaults — strings, mirroring production
+            // (wrangler vars are always strings); unset cases mutate these.
+            BKASH_NUMBER: '01712345678',
+            BKASH_TYPE: 'personal',
+            OPERATOR_CHAT_ID: '700000001',
           },
         },
       }),

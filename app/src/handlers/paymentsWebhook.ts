@@ -23,9 +23,9 @@
 // surfaces the mapping misconfiguration instead of silently eating payments.
 
 import type { Env } from '../lib/types';
-import { ApiError, jsonOk, newPremiumCode, ACCOUNT_USER_ID_RE, nowIso } from '../lib/types';
+import { ApiError, jsonOk, ACCOUNT_USER_ID_RE, nowIso } from '../lib/types';
 import { timingSafeEqual } from '../lib/crypto';
-import { callBotApi } from '../lib/telegram';
+import { grantPremium } from '../lib/premium';
 
 export async function handlePaymentsWebhook(request: Request, env: Env): Promise<Response> {
   const secret = request.headers.get('x-payment-secret') ?? '';
@@ -67,36 +67,12 @@ export async function handlePaymentsWebhook(request: Request, env: Env): Promise
     return jsonOk({ already: true }); // second payment, already premium: recorded only
   }
 
-  let code = newPremiumCode();
-  for (let i = 0; i < 5; i++) {
-    const clash = await env.DB.prepare(`SELECT 1 AS x FROM premium_codes WHERE code = ?`).bind(code).first();
-    if (!clash) break;
-    code = newPremiumCode();
-  }
-  await env.DB.batch([
-    env.DB.prepare(`UPDATE accounts SET plan = 'premium' WHERE id = ?`).bind(account.id),
-    env.DB.prepare(
-      `INSERT INTO premium_codes (code, note, created_at, redeemed_at, redeemed_by)
-       VALUES (?, ?, ?, ?, ?)`,
-    ).bind(
-      code,
-      note ? `${note} · payment:${eventId}`.slice(0, 120) : `payment:${eventId}`,
-      nowIso(),
-      nowIso(),
-      userId,
-    ),
-  ]);
-
-  // Best-effort welcome DM — the plan is already active and the dashboard
-  // shows it; the DM failing (bot blocked, network) changes nothing.
-  if (account.telegram_chat_id) {
-    await callBotApi('sendMessage', env.AUTH_BOT_TOKEN, {
-      chat_id: account.telegram_chat_id,
-      text:
-        `🎉 Premium activated\n\n${account.business_name} is now premium — ` +
-        `team answering (owner + up to 9 members) and more businesses per Telegram account. ` +
-        `Open the dashboard for the Team tab.`,
-    });
-  }
+  // Same grant path as the manual bKash review (Pass 21): flip + ledger row
+  // in ONE batch, welcome DM best-effort.
+  await grantPremium(
+    env,
+    account,
+    note ? `${note} · payment:${eventId}` : `payment:${eventId}`,
+  );
   return jsonOk({ plan: 'premium' });
 }

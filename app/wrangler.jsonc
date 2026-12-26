@@ -19,14 +19,23 @@
   // AUTH_BOT_TOKEN, SHARED_WEBHOOK_SECRET, PAYMENT_WEBHOOK_SECRET) are set
   // with `wrangler secret put`, never here.
   //
-  // Pass 11: premium checkout. When your payment provider's hosted checkout
+  // Pass 11: provider checkout. When your payment provider's hosted checkout
   // is ready, set these two non-secret vars (wrangler vars or dashboard →
   // Settings → Variables) and the /premium/ page + Mini App Team tab start
   // rendering the Buy button with zero code changes:
   //   PREMIUM_CHECKOUT_URL  e.g. "https://buy.stripe.com/…" — must be https
-  //   PREMIUM_PRICE_LABEL   free-form, e.g. "$5 / month" (shown on /premium/)
-  // Both are optional: unset → the /premium/ page shows the graceful
-  // fallback (redeem a code / ask in the bot).
+  //   PREMIUM_PRICE_LABEL   free-form, e.g. "৳500 / month" (shown on /premium/)
+  //
+  // Pass 21: manual bKash verification (the Bangladesh-native way — no
+  // provider). Set these three and /premium/ starts showing the send-money
+  // instructions + the TrxID/time claim form, with zero code changes:
+  //   BKASH_NUMBER          your bKash number, e.g. "01712345678"
+  //   BKASH_TYPE             "personal" (Send Money, default) | "agent" (Cash Out)
+  //   OPERATOR_CHAT_ID       your numeric Telegram chat id — claim cards arrive
+  //                         there with ✅/❌ buttons; /bkash to the bot lists
+  //                         the queue. Find the id via @userinfobot.
+  // All optional: unset → the page shows its fallback (redeem a code / ask in
+  // the bot).
   "vars": {
     "WORKER_HOST": "https://try.standby.im"
   },

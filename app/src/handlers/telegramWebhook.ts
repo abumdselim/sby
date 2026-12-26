@@ -8,6 +8,7 @@ import { timingSafeEqual } from '../lib/crypto';
 import { callBotApi, sanitizeForTelegram, escapeHtml, pickTelegramPhoto, isImageDocument, downloadTelegramFile, hasSupportedContent, hasUnsupportedMedia, pickOwnerMedia, type TgUpdate, type TgMessage, type OwnerMedia } from '../lib/telegram';
 import { MEDIA_MAX_BYTES, sniffForKind, putMedia, sanitizeMediaName, type MediaRef } from '../lib/media';
 import { nowIso, newId, ACCOUNT_USER_ID_RE, TEAM_INVITE_CODE_RE, MAX_TEAM_MEMBERS } from '../lib/types';
+import { handleBkashCallback, listPendingBkashClaims, operatorChatId } from './bkash';
 import type { OwnerPusher } from '../lib/ratelimit';
 import { jsonErr } from '../lib/types';
 
@@ -93,9 +94,31 @@ export async function handleSharedWebhook(request: Request, env: Env): Promise<R
     return Response.json({ ok: true });
   }
 
+  // Pass 21 — the operator's ✅/❌ button on a bKash claim card. Handled before
+  // anything else: a button press carries no message, and the review is
+  // idempotent by construction (conditional UPDATE), so a Telegram
+  // redelivery cannot double-grant. Non-operator presses are answered and
+  // ignored.
+  if (update.callback_query?.data?.startsWith('bk')) {
+    await handleBkashCallback(env, update.callback_query);
+    console.log(JSON.stringify({ route: 'shared-webhook', site_id: null, ms: Date.now() - started, status: 200, bkash_review: true }));
+    return Response.json({ ok: true });
+  }
+
   const msg = update.message;
   const chatId = msg?.chat.id ?? null;
   const fromId = msg?.from?.id ?? null;
+
+  // /bkash (Pass 21): the operator's pending-claim queue. Operator chats only;
+  // a stranger's /bkash falls through to nothing (no oracle).
+  if (msg?.text?.startsWith('/bkash')) {
+    const op = operatorChatId(env);
+    if (op !== null && (chatId === op || fromId === op)) {
+      await listPendingBkashClaims(env);
+    }
+    console.log(JSON.stringify({ route: 'shared-webhook', site_id: null, ms: Date.now() - started, status: 200, bkash_list: true }));
+    return Response.json({ ok: true });
+  }
 
   // /start on the shared bot
   if (msg?.text?.startsWith('/start')) {

@@ -118,7 +118,24 @@ npx wrangler deploy --var 'PREMIUM_CHECKOUT_URL:https://buy.stripe.com/…' \
 ```
 `PREMIUM_CHECKOUT_URL` must be `https:` (anything malformed/non-HTTPS is served as `null` and the page shows the graceful fallback: redeem a code, or ask in the bot). Until the provider is wired, buyers see that fallback and the redeem box on the Team tab keeps working.
 
-**Upgrading / downgrading a plan.** The normal path is a premium code (above). For a manual fix: `UPDATE accounts SET plan = 'premium' WHERE user_id = 'sb-…'` (run via `npx wrangler d1 execute standby-db --remote --command "…"`). Effects: premium lifts the one-Telegram-one-business rule and enables team answering (existing `team_members` rows take effect immediately). Downgrading pauses team features on the next message — no cleanup required, members stay listed for when the plan returns.
+**Manual bKash verification (Pass 21 — the Bangladesh-native way, no provider).** The buyer sends the fee to YOUR bKash number by hand (Send Money), then submits the TrxID + time + amount on `/premium/`; you check the money in your own bKash app and tap ✅ in Telegram. Three non-secret vars turn it on — zero code changes:
+```bash
+npx wrangler deploy --var 'BKASH_NUMBER:01712345678' \
+                     --var 'BKASH_TYPE:personal' \
+                     --var 'OPERATOR_CHAT_ID:123456789' \
+                     --var 'PREMIUM_PRICE_LABEL:৳500 / month'
+# or in the dashboard: Workers → standby-core → Settings → Variables
+```
+* `BKASH_TYPE`: `personal` (buyer uses **Send Money**) or `agent` (buyer uses **Cash Out**).
+* `OPERATOR_CHAT_ID`: your numeric Telegram chat id — where claim cards arrive with ✅ Approve / ❌ Reject buttons. Find yours by messaging [@userinfobot](https://t.me/userinfobot) from the SAME account you run the bot from, then send `/bkash` to your bot to confirm: it lists pending claims (≤5, oldest first) anytime.
+* What the card shows: business + user id, TrxID, stated amount vs the expected price line, the buyer's stated date-time (+ their number if given). Verify against your bKash statement — the transaction must exist with that TrxID, matching amount/time. Money landed → ✅; anything off → ❌ (the buyer may fix a typo and re-submit a fresh claim).
+* What a ✅ does: the business flips to premium instantly, a pre-redeemed ledger row (`note: bkash:<trx>`) lands in `premium_codes` (the audit trail — the same table codes and provider payments write), and the buyer gets the 🎉 welcome DM. A ❌ tells the buyer to double-check and re-submit; nothing is lost.
+* Anti-replay is structural: `trx_id` is UNIQUE in `bkash_claims` — one bKash transaction can ever upgrade once (someone replaying a screenshot gets a 409), one pending claim per buyer, and double taps / Telegram redeliveries land on a conditional UPDATE that can never grant twice.
+* When `OPERATOR_CHAT_ID` is unset the flow still accepts claims (the page works, buyers see "pending verification") — set the var later and send `/bkash` to drain the queue.
+* D1 table: `bkash_claims` (`trx_id` UNIQUE, `status` pending/approved/rejected, `reviewed_at`).
+* The provider webhook (above) and this flow coexist: with only bKash set, `/premium/` shows the bKash card; with only the provider set, the Buy button; with both, bKash is the primary card and the provider button becomes secondary.
+
+**Upgrading / downgrading a plan.** The normal paths are a bKash claim (above), a premium code (above) or the provider webhook (above). For a manual fix: `UPDATE accounts SET plan = 'premium' WHERE user_id = 'sb-…'` (run via `npx wrangler d1 execute standby-db --remote --command "…"`). Effects: premium lifts the one-Telegram-one-business rule and enables team answering (existing `team_members` rows take effect immediately). Downgrading pauses team features on the next message — no cleanup required, members stay listed for when the plan returns.
 
 **Team tables.** `team_members` (one row per member, UNIQUE per site+Telegram user), `team_invites` (one live invite per site — PK), `message_anchors` (member reply anchors, keyed `chat_message_id × member_chat_id`), `pending_notifications.member_chat_id` (member copies in the outbox), `chat_messages.via_member` (who answered, owner replies only).
 

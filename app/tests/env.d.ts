@@ -23,6 +23,9 @@ declare global {
       WORKER_HOST?: string;
       PREMIUM_CHECKOUT_URL?: string;
       PREMIUM_PRICE_LABEL?: string;
+      BKASH_NUMBER?: string;
+      BKASH_TYPE?: string;
+      OPERATOR_CHAT_ID?: string;
       TEST_MIGRATIONS: Array<{ name: string; queries: string[] }>;
     }
   }

@@ -15,6 +15,9 @@ export interface Env {
   WORKER_HOST?: string; // e.g. https://try.standby.im (set in deploy)
   PREMIUM_CHECKOUT_URL?: string; // provider checkout link the /premium/ page's Buy button opens (Pass 11)
   PREMIUM_PRICE_LABEL?: string; // free-form price line shown on /premium/, e.g. "$5 / month"
+  BKASH_NUMBER?: string; // Pass 21: manual bKash receiving number shown on /premium/ ("01712345678")
+  BKASH_TYPE?: string; // "personal" (default, Send Money) | "agent" (Cash Out)
+  OPERATOR_CHAT_ID?: string; // Pass 21: numeric chat id where bKash claim cards arrive (string var in production)
 }
 
 export type ApiCode =
