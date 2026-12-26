@@ -50,6 +50,7 @@
 
   var state = {
     sessionId: null,
+    sessionToken: null, // Pass 24: signed token — the cross-site carrier (cookies are unreliable in a customer-site iframe)
     cursor: '',       // last created_at seen
     lastSeq: 0,       // DO event log cursor
     accent: '#1B7CF7',
@@ -67,6 +68,60 @@
   };
 
   document.documentElement.style.setProperty('--accent', state.accent);
+
+  // ---- signed session token (Pass 24) ----
+  // The chat lives in an iframe on the CUSTOMER's site — a third-party
+  // context where Safari (ITP) blocks and Firefox (Total Cookie Protection)
+  // partitions the session cookie, so the conversation used to vanish on
+  // refresh. The server now issues a signed token (`sid.exp.sig`) on every
+  // bootstrap/chat response; we carry it on every call via X-Standby-Session
+  // and on the WebSocket via st=. Storage: localStorage (per top-level site —
+  // exactly the survival scope we need), falling back to sessionStorage, then
+  // to memory — a blocked store must never crash the widget.
+  var LSKEY = 'standby:st:' + siteKey;
+  var memStore = {};
+  function storeGet(k) {
+    try { return window.localStorage.getItem(k); } catch (e) {}
+    try { return window.sessionStorage.getItem(k); } catch (e) {}
+    return Object.prototype.hasOwnProperty.call(memStore, k) ? memStore[k] : null;
+  }
+  function storeSet(k, v) {
+    try { window.localStorage.setItem(k, v); return; } catch (e) {}
+    try { window.sessionStorage.setItem(k, v); return; } catch (e) {}
+    memStore[k] = v;
+  }
+  function storeDel(k) {
+    try { window.localStorage.removeItem(k); } catch (e) {}
+    try { window.sessionStorage.removeItem(k); } catch (e) {}
+    delete memStore[k];
+  }
+  function saveToken(tok) {
+    if (!tok || typeof tok !== 'string') return;
+    var parts = tok.split('.');
+    var exp = Number(parts[1]) * 1000;
+    if (!exp) return;
+    state.sessionToken = tok;
+    try { storeSet(LSKEY, JSON.stringify({ t: tok, e: exp })); } catch (e) {}
+  }
+  function loadToken() {
+    try {
+      var raw = storeGet(LSKEY);
+      if (!raw) return null;
+      var o = JSON.parse(raw);
+      if (!o || !o.t) return null;
+      if (o.e && o.e < Date.now() + 30000) { storeDel(LSKEY); return null; } // expired locally
+      return o.t;
+    } catch (e) { return null; }
+  }
+  function clearToken() {
+    storeDel(LSKEY);
+    state.sessionToken = null;
+    state.sessionId = null;
+  }
+  function sessionHeaders() {
+    return state.sessionToken ? { 'X-Standby-Session': state.sessionToken } : {};
+  }
+  state.sessionToken = loadToken();
 
   // ---- optional lead details (name / email / phone) ----
   el.leadToggle.hidden = false;
@@ -198,9 +253,9 @@
 
   // ---- chat rating (Pass 23, free on every plan) ----
   // Shown once the conversation has a real owner reply; one row at the
-  // panel's bottom, 👍/👎, POST /api/chat/rate (the session cookie is the
-  // authority). One tap → thanks; the visitor can tap the other thumb to
-  // re-rate (INSERT OR REPLACE server-side).
+  // panel's bottom, 👍/👎, POST /api/chat/rate (the signed session — cookie
+  // or Pass 24 token — is the authority). One tap → thanks; the visitor can
+  // tap the other thumb to re-rate (INSERT OR REPLACE server-side).
   function maybeShowRate() {
     if (state.rated || !state.sessionId || !el.rateRow) return;
     el.rateRow.hidden = false;
@@ -209,7 +264,7 @@
     if (state.rated || !state.sessionId) return;
     fetch(base + '/api/chat/rate', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: Object.assign({ 'content-type': 'application/json' }, sessionHeaders()),
       credentials: 'include',
       body: JSON.stringify({ site_key: siteKey, rating: v }),
     }).catch(function () {});
@@ -257,7 +312,10 @@
   }
 
   // ---- bootstrap ----
-  fetch(base + '/api/chat/bootstrap?site_key=' + encodeURIComponent(siteKey))
+  fetch(base + '/api/chat/bootstrap?site_key=' + encodeURIComponent(siteKey), {
+    credentials: 'include',
+    headers: sessionHeaders(), // Pass 24: restore without relying on the cookie
+  })
     .then(function (r) { return r.json(); })
     .then(function (b) {
       if (!b.ok) return;
@@ -306,10 +364,16 @@
           el.chips.appendChild(c);
         });
       }
+      if (b.session_token) saveToken(b.session_token); // provisioned (fresh) or restored (sliding expiry)
       if (b.session_id) {
         state.sessionId = b.session_id;
-        connectWs();
-        schedulePoll(state.pollDelay);
+        // Live transport only when the session actually EXISTS (history came
+        // back): a freshly provisioned id has no row yet and the upgrade
+        // would 404-loop. The first successful send connects instead.
+        if ((b.history || []).length) {
+          connectWs();
+          schedulePoll(state.pollDelay);
+        }
       }
       styleReadMarks();
     })
@@ -319,7 +383,11 @@
   el.composer.addEventListener('submit', function (ev) {
     ev.preventDefault();
     var text = el.text.value.trim();
-    if (!text || !state.sessionId) return;
+    // Pass 24 first-send fix: a first-time visitor has no session yet — the
+    // server births one from the provisioned identity this bootstrap handed
+    // us (or mints a fresh one) and returns it. Blocking here used to DROP
+    // the visitor's very first message silently.
+    if (!text) return;
     // Honeypot: bots fill the hidden field; real users never see it.
     if (el.website.value) { el.text.value = ''; return; }
     var clientMessageId = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()) + Date.now());
@@ -329,7 +397,7 @@
 
     fetch(base + '/api/chat', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: Object.assign({ 'content-type': 'application/json' }, sessionHeaders()),
       credentials: 'include',
       body: JSON.stringify({
         site_key: siteKey,
@@ -350,6 +418,7 @@
           var marks = optimistic.querySelector('.meta span');
           if (marks) marks.textContent = b.delivered ? ' ✓✓' : ' ✓';
           if (b.message_id) seen[b.message_id] = true;
+          if (b.session_token) saveToken(b.session_token);
           if (b.session_id) state.sessionId = b.session_id;
           connectWs();
           resetPoll();
@@ -506,9 +575,12 @@
     return fetch(base + '/api/chat/media' + q, {
       method: 'POST',
       credentials: 'include',
-      headers: { 'content-type': blob.type || 'application/octet-stream' },
+      headers: Object.assign({ 'content-type': blob.type || 'application/octet-stream' }, sessionHeaders()),
       body: blob,
-    }).then(function (r) { return r.json(); }).catch(function () { return null; });
+    }).then(function (r) {
+      if (r.status === 401) clearToken(); // session unknown/expired → fresh start on the next send
+      return r.json();
+    }).catch(function () { return null; });
   }
 
   // ---- voice recorder (Pass 19) ----
@@ -612,7 +684,7 @@
     for (var k in extra) body[k] = extra[k];
     return fetch(base + '/api/chat', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: Object.assign({ 'content-type': 'application/json' }, sessionHeaders()),
       credentials: 'include',
       body: JSON.stringify(body),
     })
@@ -640,6 +712,7 @@
     var marks = bubble.querySelector('.meta span');
     if (marks) marks.textContent = b.delivered ? ' ✓✓' : ' ✓';
     if (b.message_id) seen[b.message_id] = true;
+    if (b.session_token) saveToken(b.session_token);
     if (b.session_id) state.sessionId = b.session_id;
     connectWs();
     resetPoll();
@@ -720,11 +793,11 @@
   // chip shows only during the first two attempts (after that it's noise).
   function connectWs() {
     if (state.ws && (state.ws.readyState === 0 || state.ws.readyState === 1)) return;
-    if (!state.sessionId) return;
+    if (!state.sessionToken) return; // Pass 24: the WS rides the signed token (st=) — no token, no live transport
     try {
       var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      var ws = new WebSocket(proto + '//' + location.host + '/api/ws?session_id=' +
-        encodeURIComponent(state.sessionId) + '&site_key=' + encodeURIComponent(siteKey));
+      var ws = new WebSocket(proto + '//' + location.host + '/api/ws?st=' +
+        encodeURIComponent(state.sessionToken) + '&site_key=' + encodeURIComponent(siteKey));
       state.ws = ws;
       ws.onmessage = function (ev) {
         var f = {};
@@ -790,9 +863,20 @@
     }
     if (!state.sessionId) { schedulePoll(state.pollDelay); return; }
     fetch(base + '/api/chat/poll?site_key=' + encodeURIComponent(siteKey) +
-          '&after=' + encodeURIComponent(state.cursor), { credentials: 'include' })
+          '&after=' + encodeURIComponent(state.cursor), {
+      credentials: 'include',
+      headers: sessionHeaders(), // Pass 24: the poll is the no-cookie safety net
+    })
       .then(function (r) { return r.json(); })
       .then(function (b) {
+        if (!b.ok && b.error && b.error.code === 'not_found') {
+          // Session gone (expired token, retention): drop the stored identity
+          // and start fresh — no loop (poll self-pauses without a session),
+          // no duplicate bubbles (the DOM stays as it is).
+          clearToken();
+          schedulePoll(state.pollDelay);
+          return;
+        }
         if (b.ok && b.messages && b.messages.length) {
           b.messages.forEach(function (m) {
             addMsg(m);
@@ -810,7 +894,7 @@
       });
   }
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden && state.sessionId) {
+    if (!document.hidden && state.sessionToken) {
       poll(); // immediate catch-up on show
       connectWs(); // and reattempt the live transport right away
     }

@@ -1,0 +1,12 @@
+# Standby — the product pages are public; everything behind a login or an id is not.
+# Cloudflare's managed robots.txt (content signals) merges with this file at the edge.
+
+User-agent: *
+Disallow: /admin/
+Disallow: /mini/
+Disallow: /api/
+Disallow: /widget/
+Disallow: /reset/
+Disallow: /mcp
+
+Sitemap: https://standby.im/sitemap.xml

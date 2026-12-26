@@ -5,7 +5,11 @@ paste-ready; the only placeholders are links and screenshots. Metrics are
 computed from D1 as-is — no new instrumentation exists or is needed.
 
 Inputs: self-hosted repo live at github.com/abumdselim/sby, hosted demo
-live at https://try.standby.im (shared bot @standbyimbot, no token needed).
+live at https://standby.im (the `try.` subdomain is a permanent alias; shared bot @standbyimbot, no token needed).
+
+> **Host note (Pass 24):** the deployment runs single-host on the apex `https://standby.im` —
+> the `try.` and `www.` hostnames are permanent aliases of the same Worker, and every snippet,
+> AI-install prompt and link in this runbook prints the apex. Never print `try.` in a new asset.
 
 ---
 
@@ -95,12 +99,12 @@ Archetypes (find one active group per archetype; never spam-post):
 
 **Permission DM to group admins (120 words):**
 
-> Hi [NAME] — I built Standby, an open-source website chat widget that forwards visitor messages to the site owner's Telegram and routes replies back to the exact visitor. It's live at try.standby.im if you want to poke at it first. May I share it in [GROUP]? I'd write a short post tailored to the group — for a web-dev group, the one-tag embed; for a business group, answering customers from your phone. If self-promo isn't welcome, no problem at all — and if you'd rather I just answer questions about Telegram bots / Cloudflare Workers when they come up, I'd enjoy that too. Either way, thanks for running the group; I've gotten a lot out of it.
+> Hi [NAME] — I built Standby, an open-source website chat widget that forwards visitor messages to the site owner's Telegram and routes replies back to the exact visitor. It's live at standby.im if you want to poke at it first. May I share it in [GROUP]? I'd write a short post tailored to the group — for a web-dev group, the one-tag embed; for a business group, answering customers from your phone. If self-promo isn't welcome, no problem at all — and if you'd rather I just answer questions about Telegram bots / Cloudflare Workers when they come up, I'd enjoy that too. Either way, thanks for running the group; I've gotten a lot out of it.
 
 ### GitHub as a channel
 
 - **Topics tags:** `chatbot` `telegram` `live-chat` `cloudflare-workers` `d1` `durable-objects` `typescript` `widget` `customer-support` `saas`
-- **Social preview description (repo About):** Website chat widget whose inbox is your Telegram. One Cloudflare Worker, free-tier deployable, replies route to the exact visitor. Live demo: try.standby.im
+- **Social preview description (repo About):** Website chat widget whose inbox is your Telegram. One Cloudflare Worker, free-tier deployable, replies route to the exact visitor. Live demo: standby.im
 - **Discussions, seeded with 3 questions (post on launch day, self-answered):**
   1. *"Why do counters live in Durable Objects instead of KV?"* — KV free tier allows 1,000 writes/day; rate windows need a counter per message. DOs do it legally.
   2. *"What happens if Telegram is down when a customer writes?"* — commit-then-side-effect: the message is durable in D1 first, then a D1 outbox retries with exponential backoff for 24 h.

@@ -54,7 +54,7 @@ app/
     llms.txt                 agent-readable product map
     admin/                   dashboard SPA (hash routing, vanilla JS)
     index.html               landing (international SaaS, English — animated hero demo, live round-trip section, plan cards + comparison) · 404.html
-  tests/                     vitest suite, in-Workers runtime (213 tests incl. the load test)
+  tests/                     vitest suite, in-Workers runtime (221 tests incl. the load test)
   WORKLOG.md                 phase-by-phase build log (P0–P7 + passes 2–12)
   docs/                      getting-started · self-hosting · customizing · telegram-best-practices · api · troubleshooting · launch-runbook
 ```
@@ -69,6 +69,9 @@ The default path for owners on this deployment:
 
 Rules:
 
+- **Cross-site visitor sessions (Pass 24)**: the widget lives in an iframe on the CUSTOMER's site, where Safari/Firefox block or partition third-party cookies — so sessions ride a **signed, site-bound token** (`sessionId.exp.sig`, HMAC-SHA256, 30-day sliding expiry) returned by bootstrap and every chat send, carried on all visitor endpoints as `X-Standby-Session` and on the WebSocket as `st=`. The CHIPS cookie (`SameSite=None; Partitioned; Path=/api/`) still works where browsers allow it. A raw unsigned `session_id` only births NEW sessions (an existing session can never be resumed without the signature), and bootstrap provisions a fresh identity in the JSON so a first-time visitor can send at all. Proven in real browsers on a real outside origin (Chromium, third-party-cookies-blocked Chromium, Firefox): the conversation survives reload and navigation, photos upload, the owner reply arrives over the WebSocket, and the poll safety net delivers with the WebSocket killed.
+- **Terms & refunds (Pass 24)**: `/terms/` — acceptable use, plans and limits (never the internal 2,000), manual bKash payments, the refund policy in one editable block (7-day window, same bKash number back, bKash charges deducted), retention summary, honest availability, Bangladesh governing law. Linked from the footer, `/premium/` (right above the claim submit), `/register/` and `/privacy/`.
+- **SEO basics (Pass 24)**: `/sitemap.xml` (7 public pages, lastmod), `robots.txt` (disallow /admin/ /mini/ /api/ /widget/ /reset/ /mcp + the Sitemap line), absolute canonicals on every public page, OG/Twitter tags with an absolute og:image, `<meta robots noindex>` on /admin/ /mini/ /widget/ /reset/, and `X-Robots-Tag: noindex` on HTML served from the try./www. aliases (canonicals point everything at the apex).
 - **Plan tiers (Pass 22 + 23)**: **Free** — 100 visitor messages/day (UTC), **text + photos** (compressed ≤1 MB, 20 photos/day guard), full dashboard, every security layer, 15-day chat/lead history (7-day photos). **Premium** — no visible limit (fair use: an internal 2,000/day cap, never printed on the landing page), full-quality photos, voice notes, PDF files and video (≤8 MB), **365-day history**, the **monthly Telegram report** (summary + leads/messages CSV + chats HTML), team answering (owner + 9), multiple businesses, workspace switching, footer removal. Owner replies never count toward the daily limit; the limit is enforced BEFORE any write; over-quota messages are stored + flagged `quota_skipped` (transcripts show *"not notified — daily limit"*) and never lost; the owner gets one 80% warning + one limit notice per site per UTC day (deduped by `quota_notices`, never KV). Visitors never see plan wording — `GET /api/chat/bootstrap` returns per-kind capability bits (`photo/voice/file/video` + the legacy `media` bit + `photoMaxBytes`), gated endpoints reject with a generic `403 feature_unavailable` BEFORE touching storage, and a cached old widget keeps behaving.
 - **Data retention & reports (Pass 23)**: the cron pruner is plan-aware (15/7 days Free, 365 Premium, a 14-day downgrade grace keeps Premium windows) and **batched + bounded** (≤2,000 rows/tick, 90-key DELETE chunks, index-driven, resumed next tick) with a once-per-7-days owner warning before anything is deleted and a grace-end notice 2 days out. The monthly report (1st–2nd of each month, premium, owner-only) sends a summary + `leads-YYYY-MM.csv` + `messages-YYYY-MM.csv` (UTF-8 BOM, RFC 4180, formula-injection neutralized) + `chats-YYYY-MM.html` (self-contained, print-CSS) through `report_jobs` — one bounded stage per tick, cursor resume, commit-then-side-effect. Owners get a toggle + "send now" (once/24 h). Media moved to a **private R2 bucket** (`media_assets` ledger + per-site byte accounting + 70/90/100% budget alerts + weekly orphan sweep + 400-day lifecycle net). Free extras from the competitor pass: the "still waiting" owner nudge (10 min unanswered, once per session), visitor 👍/👎 chat ratings, visitor country/device context, and hide-branding for premium.
 - **One Telegram account ↔ one business on the free plan** (enforced in the auth path); `plan='premium'` lifts it — multiple businesses per Telegram account, and **team answering**: one business, multiple operators (owner + up to 9 members).
@@ -106,8 +109,8 @@ npx wrangler d1 migrations apply standby-db --remote
 npx wrangler deploy
 ```
 
-- `vars.WORKER_HOST` in `wrangler.jsonc` must match the public origin (webhook URLs and embed snippets are built from it). For this deployment: `https://try.standby.im`.
-- Custom domain: Workers → your worker → Settings → Domains & Routes → add `try.standby.im` (zone `standby.im` must be on the same Cloudflare account).
+- `vars.WORKER_HOST` in `wrangler.jsonc` must match the public origin (webhook URLs and embed snippets are built from it). For this deployment: `https://standby.im` (the `try.` subdomain stays as a permanent alias).
+- Custom domain: Workers → your worker → Settings → Domains & Routes → add `standby.im` plus the `try.standby.im` alias (zone `standby.im` must be on the same Cloudflare account).
 - Full self-host walk-through: [docs/self-hosting.md](docs/self-hosting.md).
 - Two bot modes:
   - **Shared bot (default)**: the deployment bot (`AUTH_BOT_TOKEN` = @standbyimbot) carries every shared site's chats. One webhook (`/api/telegram-shared-webhook`, secret `SHARED_WEBHOOK_SECRET`), tenant-scoped by chat id. Owners press Start — no token, no webhook per site.
@@ -151,7 +154,7 @@ Dashboard settings (site → Configure): `greeting`, `accent_color`, `position` 
 
 ## FAQ
 
-**Is my data mine?** Yes. Self-hosted, it's your D1 database — export any table with one `wrangler d1 execute --json`. Hosted at try.standby.im, the same schema backs the CSV exports in your dashboard. No third-party analytics, no message content outside your own deployment and Telegram.
+**Is my data mine?** Yes. Self-hosted, it's your D1 database — export any table with one `wrangler d1 execute --json`. Hosted at standby.im, the same schema backs the CSV exports in your dashboard. No third-party analytics, no message content outside your own deployment and Telegram.
 
 **Telegram is banned in my country — now what?** Then Standby can't work for you *as an owner*: the inbox is Telegram, and no proxy trick changes that. Your **visitors** are unaffected either way (the widget never touches Telegram). If your country blocks Telegram only on some networks, the Telegram desktop/mobile apps on a reachable network still work.
 

@@ -53,7 +53,12 @@ Offline hours are UTC. `23:00-07:00` means 11 PM–7 AM UTC. Adjust in the custo
 Rate limits: 10 messages/minute, 100/hour, 1000/day per visitor, plus 3 in the first 30 seconds of a new session. They auto-clear; nothing to fix.
 
 **The widget's panel doesn't open on my site (or opens blank).**
-Your site's Content-Security-Policy is blocking the iframe. The panel loads from your Standby deployment origin — allow it: `frame-src https://try.standby.im;` (and `script-src` for `widget.js`). If you set `frame-ancestors` very strictly, that affects the reverse direction and is not involved here. Test by temporarily removing the CSP header on one page.
+Your site's Content-Security-Policy is blocking the iframe. The panel loads from your Standby deployment origin — allow it: `frame-src https://standby.im;` (the legacy `try.standby.im` alias keeps working for old installs). (and `script-src` for `widget.js`). If you set `frame-ancestors` very strictly, that affects the reverse direction and is not involved here. Test by temporarily removing the CSP header on one page.
+
+**Hosts & aliases (Pass 24).** New installs use the apex `https://standby.im` everywhere — snippets, AI prompts, docs. `try.standby.im` and `www.standby.im` are **permanent aliases of the same Worker**: an old install carrying `baseUrl: "https://try.standby.im"` keeps working unchanged, and nothing about the widget, the APIs or media redirects between hosts. No new install surface should print `try.` — the apex is the one public origin.
+
+**"Widget forgets the chat on refresh" — fixed in Pass 24, verify your snippet is current.**
+The conversation lives in an iframe on *your* site — a third-party context where Safari (and Firefox) block or partition the session cookie, so the chat used to vanish on reload. Standby now carries a signed, site-bound session token instead: the conversation survives reload and navigation **within the same customer site** on every modern browser. If you still see it vanish: make sure your embed uses the current `widget.js` from `https://standby.im` (a very old cached copy may predate the fix), and that nothing on your site clears the iframe's storage. The token is HMAC-signed, expires after 30 days of no visits, and starting a fresh chat after that is normal.
 
 **I changed the color/greeting but the widget still shows the old one.**
 The customizer's preview renders the live config; the embed on your site fetches config at panel-open. A normal reload refreshes it — if your host caches JSON aggressively, hard-refresh or check that a proxy isn't caching `/api/chat/bootstrap` (it carries `set-cookie`, so CDNs should skip it).
@@ -116,7 +121,7 @@ npx wrangler r2 bucket lifecycle add standby-media --expire-days 400   # the saf
 **Bot modes.** Sites are either **shared** (`is_shared=1`, served by @standbyimbot through `/api/telegram-shared-webhook`) or **own-bot** (per-site webhook `/api/telegram-webhook/<site_key>` with a per-site secret). The shared webhook's secret is the `SHARED_WEBHOOK_SECRET` Worker secret; registering it is:
 ```bash
 curl -s "https://api.telegram.org/bot<AUTH_BOT_TOKEN>/setWebhook" \
-  -d 'url=https://try.standby.im/api/telegram-shared-webhook' \
+  -d 'url=https://standby.im/api/telegram-shared-webhook' \
   -d 'secret_token=<SHARED_WEBHOOK_SECRET>' \
   -d 'allowed_updates=["message"]' -d 'drop_pending_updates=true'
 ```
@@ -134,7 +139,7 @@ node scripts/mint-premium.mjs 3 --note "invoice 1042" --remote
 ```bash
 npx wrangler secret put PAYMENT_WEBHOOK_SECRET      # openssl rand -hex 24
 ```
-Then point the provider's webhook at `https://try.standby.im/api/payments/webhook` with the header `X-Payment-Secret: <that secret>`, and map the purchase to the buyer's Standby `user_id` (`sb-…`) — e.g. collect the user id on your checkout page and put it in the event payload `{event_id, user_id, note?}`. Providers retry webhooks; `event_id` is the dedupe key, so replays are acked (`duplicate:true`) and never double-apply. `404` responses mean the `user_id` mapping is wrong (fix it — the provider will retry). Manual fallback is always available: mint a code (above) and send it to the buyer. Ledger: `payment_events` (one row per accepted payment) + the pre-redeemed row in `premium_codes` carrying `payment:<event_id>` in its note. The secret carries upgrade authority — rotate it the same way as `SHARED_WEBHOOK_SECRET`.
+Then point the provider's webhook at `https://standby.im/api/payments/webhook` with the header `X-Payment-Secret: <that secret>`, and map the purchase to the buyer's Standby `user_id` (`sb-…`) — e.g. collect the user id on your checkout page and put it in the event payload `{event_id, user_id, note?}`. Providers retry webhooks; `event_id` is the dedupe key, so replays are acked (`duplicate:true`) and never double-apply. `404` responses mean the `user_id` mapping is wrong (fix it — the provider will retry). Manual fallback is always available: mint a code (above) and send it to the buyer. Ledger: `payment_events` (one row per accepted payment) + the pre-redeemed row in `premium_codes` carrying `payment:<event_id>` in its note. The secret carries upgrade authority — rotate it the same way as `SHARED_WEBHOOK_SECRET`.
 
 **The Buy button (Pass 11).** `/premium/` is live — it explains premium, shows the price, and asks the buyer to enter their `user_id` at checkout (the Mini App Team tab links there as `/premium/?user=<their id>`). It reads one public endpoint, `GET /api/premium/checkout`, which serves two optional non-secret Worker vars. When your provider checkout is ready, set them and the button appears with no code change:
 ```bash
@@ -167,7 +172,7 @@ npx wrangler deploy --var 'BKASH_NUMBER:01712345678' \
 
 **The demo site must show the full product.** `/demo/` runs on a wizard site (no `accounts` row) — by the plan rules that resolves to **free**, which would hide the 📎/🎙 buttons and block media. One operator step keeps the live demo showing the whole product: give the demo site a premium account row (any user id you keep for yourself):
 ```bash
-npx wrangler d1 execute standby-db --remote --command "INSERT INTO accounts (id, user_id, business_name, password_hash, plan, site_id, created_at) VALUES (lower(hex(randomblob(16))), 'sb-demo0000', 'Demo — Bengal Coffee', 'pbkdf2$demo', 'premium', (SELECT id FROM sites WHERE domain='try.standby.im'), datetime('now'))"
+npx wrangler d1 execute standby-db --remote --command "INSERT INTO accounts (id, user_id, business_name, password_hash, plan, site_id, created_at) VALUES (lower(hex(randomblob(16))), 'sb-demo0000', 'Demo — Bengal Coffee', 'pbkdf2$demo', 'premium', (SELECT id FROM sites WHERE domain LIKE '%standby.im')  -- matches the apex or the legacy try. alias, datetime('now'))"
 ```
 (The `password_hash` is inert — nobody can log in with it via the Mini App without the real format; the row exists solely so `planForSite` resolves the site to premium. Adjust the `domain`/site lookup to however your demo site is keyed. A real registered business would work too — any account row bound to that site.)
 
@@ -184,7 +189,7 @@ The per-site `webhook_secret` no longer matches. Causes: token regenerated elsew
 **Verify with:**
 ```bash
 curl -s https://api.telegram.org/bot<TOKEN>/getWebhookInfo
-# expect: url=https://try.standby.im/api/telegram-webhook/<site_key>,
+# expect: url=https://standby.im/api/telegram-webhook/<site_key>,
 #         last_error_message absent
 ```
 

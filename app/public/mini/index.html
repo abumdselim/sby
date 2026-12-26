@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Standby — Dashboard</title>
+<meta name="robots" content="noindex">
 <link rel="icon" type="image/png" href="/brand/favicon.png">
 <style>
   :root {
@@ -803,7 +804,7 @@
     return 'Install the Standby chat widget on my website.\n\n' +
       'What Standby is: a chat widget that turns my website visitors into Telegram messages — visitors chat on my site, I answer from Telegram (my replies go back to the visitor), photos work both ways.\n\n' +
       'You are the installation agent. Verify each step before moving to the next:\n\n' +
-      '1. Read the agent manifest: GET https://try.standby.im/api/agent/manifest (no auth). Follow it exactly — it defines every endpoint, the embed snippet template and the verification contract.\n' +
+      '1. Read the agent manifest: GET https://standby.im/api/agent/manifest (no auth). Follow it exactly — it defines every endpoint, the embed snippet template and the verification contract.\n' +
       '2. My Standby API key: ' + key + '\n' +
       '   Send it as "Authorization: Bearer <key>" on every /api/agent/v1 call. NEVER print, log, echo or store the key anywhere else.\n' +
       '3. GET /api/agent/v1/site — see the current site, config, snippet and delivery health.\n' +
@@ -812,7 +813,7 @@
       '6. POST /api/agent/v1/site/verify-install with my site URL. Keep fixing whatever its advice says until ok=true.\n' +
       '7. POST /api/agent/v1/site/test-message with {"text":"Install check — reply under this notification to answer the visitor."}. delivered:true means my Telegram received a real message card — that is the proof of a working install.\n' +
       '8. Finish with a short report: which files changed, the verify-install output, the test-message result, and anything I must do manually (for example press Start on the Telegram bot if the owner chat was never claimed).\n\n' +
-      'If you support MCP, you may instead connect to https://try.standby.im/mcp (streamable HTTP) with header "Authorization: Bearer ' + key + '" and use the standby_* tools instead of raw REST.';
+      'If you support MCP, you may instead connect to https://standby.im/mcp (streamable HTTP) with header "Authorization: Bearer ' + key + '" and use the standby_* tools instead of raw REST.';
   }
 
   function renderTeam() {

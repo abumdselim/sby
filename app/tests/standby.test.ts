@@ -13,6 +13,7 @@ import { env, exports } from 'cloudflare:workers';
 // The worker under test (the pool exports the main module's default entrypoint).
 const SELF = (exports as unknown as { default: { fetch: (input: RequestInfo, init?: RequestInit) => Promise<Response> } }).default;
 import { sealSecret, openSecret, redactToken } from '../src/lib/crypto';
+import { sessionToken } from '../src/lib/visitorSession';
 import { describe, it, expect, beforeEach } from 'vitest';
 
 const SITE_KEY = 'testsitekey0000000000000';
@@ -97,6 +98,32 @@ describe('P0 — router smoke', () => {
   it('unknown /api route returns 404 envelope via assets or error, never 500', async () => {
     const res = await SELF.fetch('https://example.com/api/nonexistent');
     expect([404, 501, 200]).toContain(res.status);
+  });
+});
+
+describe('SEO surfaces (Pass 24 §5)', () => {
+  it('sitemap.xml and robots.txt are served as static assets', async () => {
+    const sm = await SELF.fetch('https://standby.im/sitemap.xml');
+    expect(sm.status).toBe(200);
+    expect(await sm.text()).toContain('<loc>https://standby.im/terms/</loc>');
+    const rb = await SELF.fetch('https://standby.im/robots.txt');
+    expect(rb.status).toBe(200);
+    const txt = await rb.text();
+    expect(txt).toContain('Sitemap: https://standby.im/sitemap.xml');
+    expect(txt).toContain('Disallow: /admin/');
+  });
+
+  it('HTML on the try. alias carries X-Robots-Tag noindex; the apex stays clean', async () => {
+    const alias = await SELF.fetch('https://try.standby.im/', { redirect: 'manual' });
+    expect(alias.status).toBe(200);
+    expect(alias.headers.get('x-robots-tag')).toBe('noindex');
+    const apex = await SELF.fetch('https://standby.im/', { redirect: 'manual' });
+    expect(apex.status).toBe(200);
+    expect(apex.headers.get('x-robots-tag')).toBeNull();
+    // widget.js is a direct-serve asset on every host — never touched
+    const wjs = await SELF.fetch('https://try.standby.im/widget.js');
+    expect(wjs.status).toBe(200);
+    expect(wjs.headers.get('x-robots-tag')).toBeNull();
   });
 });
 
@@ -244,10 +271,14 @@ describe('P2 — visitor chat API', () => {
 
   it('idempotent: same client_message_id → no duplicate row', async () => {
     await SELF.fetch(tgUpdate({ update_id: 41, fromId: 777, chatId: 777, text: `/start ${START_TOKEN}` }));
+    // Pass 24: a raw session_id only births NEW sessions now, so both sends
+    // carry the signed visitor token for one session (the header path).
+    const siteId = (await env.DB.prepare(`SELECT id FROM sites WHERE site_key = ?`).bind(SITE_KEY).first<{ id: string }>())!.id;
     const sid = crypto.randomUUID();
-    const body = JSON.stringify({ site_key: SITE_KEY, session_id: sid, client_message_id: 'cmid-2', text: 'once only' });
-    await SELF.fetch('https://example.com/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body });
-    await SELF.fetch('https://example.com/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+    const headers = { 'content-type': 'application/json', 'x-standby-session': await sessionToken(sid, siteId, env) };
+    const body = JSON.stringify({ site_key: SITE_KEY, client_message_id: 'cmid-2', text: 'once only' });
+    await SELF.fetch('https://example.com/api/chat', { method: 'POST', headers, body });
+    await SELF.fetch('https://example.com/api/chat', { method: 'POST', headers, body });
     const row = await env.DB.prepare(`SELECT COUNT(*) AS c FROM chat_messages WHERE text = 'once only'`).first<{ c: number }>();
     expect(row?.c).toBe(1);
   });

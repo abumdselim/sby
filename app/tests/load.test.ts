@@ -18,6 +18,7 @@
 
 import { env, exports } from 'cloudflare:workers';
 import { describe, it, expect, beforeEach } from 'vitest';
+import { sessionToken } from '../src/lib/visitorSession';
 
 const SELF = (exports as unknown as { default: { fetch: (input: RequestInfo, init?: RequestInit) => Promise<Response> } }).default;
 
@@ -107,9 +108,13 @@ async function seedSession(): Promise<string> {
 }
 
 async function postChat(sessionId: string, cmid: string): Promise<Response> {
+  // Pass 24: sends resume the SEEDED session via the signed visitor token —
+  // a raw session_id only births new sessions now (which would add
+  // visitor+session INSERT rows to every measured budget).
+  const tok = await sessionToken(sessionId, 'siteL', env);
   return SELF.fetch('https://example.com/api/chat', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', 'x-standby-session': tok },
     body: JSON.stringify({ site_key: SITE_KEY, session_id: sessionId, client_message_id: cmid, text: `load ${cmid}` }),
   });
 }

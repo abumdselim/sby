@@ -1,10 +1,35 @@
 # Standby — HTTP API Reference
 
-Base URL: your deployment origin (e.g. `https://try.standby.im`).
+Base URL: your deployment origin (e.g. `https://standby.im`; the `try.` subdomain is a permanent alias of the same Worker).
 All bodies are JSON; every response carries `ok: true` or
 `ok: false, error: { code, message }` (+ `retryAfterMs` when rate-limited).
-No API keys exist by design — visitors are identified by signed cookies and
-owners by a signed session cookie.
+No API keys exist by design — visitors are identified by a signed session
+(see below) and owners by a signed session cookie.
+
+### Visitor session identity (Pass 24)
+
+The widget runs in an iframe on the CUSTOMER's site — a third-party context
+where Safari (ITP) blocks and Firefox (Total Cookie Protection) partitions
+cookies. Sessions therefore ride TWO carriers verified with the same HMAC
+construction (`MASTER_SECRET`, site-bound, 30-day expiry):
+
+1. **Cookie** `standby_session` — `HttpOnly; Secure; SameSite=None;
+   Partitioned; Path=/api/` (CHIPS). Works on Chrome/Edge per top-level site.
+2. **Signed token** `<sessionId>.<exp-epoch-seconds>.<sig32-hex>` — returned
+   in JSON by bootstrap and `POST /api/chat` (whenever a session is created,
+   used or provisioned) and carried on every visitor endpoint via the
+   **`X-Standby-Session`** request header. The WebSocket cannot set headers,
+   so it takes the token as the **`st=`** query parameter.
+
+Resolution order everywhere: cookie → header → (`st=` on /api/ws only).
+Rules: a token is bound to ONE site (useless on site B), tamper-evident and
+expiring (expired → treated as no session, never a 500). A **raw unsigned
+`session_id`** is accepted only at TRUE BIRTH — no session row with that id
+may exist (an old cached widget's first send). A raw id for an EXISTING
+session is silently treated as a fresh session (no error, no oracle).
+Bootstrap provisions a fresh (not-yet-born) `session_id` + token in the JSON
+when no valid session is presented — that is what lets a first-time visitor
+send at all; the rows are created lazily by the first `POST /api/chat`.
 
 ## Hosted-service accounts
 
@@ -87,15 +112,17 @@ Latest claim for the business — the `/premium/` page shows “under review / a
 ## Visitor API (used by the widget)
 
 ### `GET /api/chat/bootstrap?site_key=KEY`
-Config + history for the panel. Sets an HMAC-signed `standby_session`
-cookie (HttpOnly, 30 days) when no session exists yet — the session row is
-created lazily on first send.
+Config + history for the panel. Accepts the session cookie or the
+`X-Standby-Session` token. With no valid session it PROVISIONS one in the
+response (cookie + JSON `session_id` + `session_token`) — the session row is
+created lazily on first send; with a valid session it restores history and
+re-issues the token (sliding 30-day expiry).
 ```json
 { "ok": true, "greeting": "Hi!", "color": "#1B7CF7", "position": "bottom-right",
   "offline": false,
   "capabilities": { "photo": true, "voice": false, "file": false, "video": false, "media": false, "photoMaxBytes": 1000000 },
   "hide_branding": false,
-  "session_id": "…", "visitor_name": null, "history": [] }
+  "session_id": "…", "session_token": "…", "visitor_name": null, "history": [] }
 ```
 `capabilities` is per-kind since Pass 23: `photo` is true on EVERY plan;
 `voice`/`file`/`video` are premium-only. `media` is the Pass 22 legacy bit
@@ -115,8 +142,11 @@ Send a visitor message. Idempotent by `client_message_id`; optional `name`/`emai
 - `website` is a **honeypot** — any value → `{ok:true, delivered:false, silent:true}`, nothing stored.
 - A `media_id` whose kind is **not allowed on the plan** (voice/file/video on free) → `403` `error.code = "feature_unavailable"` (generic on purpose — the visitor is the business's customer, not our buyer). Photos are allowed on every plan (Pass 23). Same gate as the upload below.
 - Visitor context (country + device) is captured from the request itself (Cloudflare's `cf.country` + the UA) and shown in the dashboard/Mini App — part of the message card line, never a lookup service.
-- Success: `{ "ok": true, "message_id": "…", "created_at": "…", "delivered": true, "session_id": "…" }`
+- Success: `{ "ok": true, "message_id": "…", "created_at": "…", "delivered": true, "session_id": "…", "session_token": "…" }`
   (`delivered:false` = notification queued in the outbox, still durable).
+  The token is the cross-site carrier (Pass 24) — the widget stores it and
+  sends it as `X-Standby-Session`; a raw `session_id` in the body is accepted
+  only at true birth (see *Visitor session identity*).
 - Daily visitor-message limit exhausted (Pass 22: free 100/day, premium
   fair-use 2,000/day, operator override via `owner_quotas`): `200` with
   `soft_fail: true` — stored + flagged `quota_skipped`, never lost, never
@@ -168,12 +198,17 @@ Premium, enforced by the cron pruner (a once-per-7-days owner warning fires
 before anything is deleted).
 
 ### `GET /api/chat/poll?site_key=KEY&after=ISO`
-Messages for the signed session after a cursor (max 25). The widget calls
-this adaptively (5 s → 40 s backoff, paused while hidden) — it is not a fixed
-schedule, on purpose (request budget).
+Messages for the signed session after a cursor (max 25). The signed session
+comes from the cookie or the `X-Standby-Session` header (Pass 24) — this is
+the no-cookie safety net, so the header is what makes it work cross-site.
+The widget calls this adaptively (5 s → 40 s backoff, paused while hidden) —
+it is not a fixed schedule, on purpose (request budget).
 
-### `GET /api/ws?site_key=KEY&session_id=…`
-WebSocket upgrade → the session's `SessionRoom` Durable Object. Events push
+### `GET /api/ws?site_key=KEY&st=<signed-token>`
+WebSocket upgrade → the session's `SessionRoom` Durable Object. The signed
+token rides `st=` (browsers cannot set headers on upgrades, Pass 24); the
+cookie is honored for same-site embeds. A raw `session_id` is no longer
+accepted — it would be a bearer credential sitting in a URL. Events push
 owner replies and status ticks; reconnect replays missed events exactly-once.
 After two failed upgrades the widget falls back to poll for that page load.
 

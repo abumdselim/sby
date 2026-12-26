@@ -22,7 +22,12 @@
     // Matched assets are served WITHOUT invoking the Worker by default, so
     // every dynamic route must be listed here explicitly (404-page only
     // applies to unmatched asset requests).
-    "run_worker_first": ["/api/*", "/admin/*", "/mcp"]
+    // Pass 24: the public HTML pages also run the Worker first, so HTML
+    // served from the alias hosts (try./www.) can carry `X-Robots-Tag:
+    // noindex` and never compete with the apex in search (canonicals point
+    // at standby.im). widget.js / sitemap.xml / robots.txt / media stay
+    // direct-serve: no Worker invocation, no per-request budget cost.
+    "run_worker_first": ["/api/*", "/admin/*", "/mcp", "/", "/premium/", "/privacy/", "/terms/", "/install/", "/demo/", "/register/"]
   },
   // Non-secret vars: the public host this deployment serves (used for
   // webhook URLs and embed snippets). Secrets (MASTER_SECRET, IP_PEPPER,

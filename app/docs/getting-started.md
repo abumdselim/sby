@@ -23,8 +23,8 @@ The dashboard shows a snippet like this. Paste it just before `</body>` on
 every page you want chat on:
 
 ```html
-<script>window.STANDBY={siteKey:"yoursitekey...",baseUrl:"https://try.standby.im"};</script>
-<script src="https://try.standby.im/widget.js" defer></script>
+<script>window.STANDBY={siteKey:"yoursitekey...",baseUrl:"https://standby.im"};</script>
+<script src="https://standby.im/widget.js" defer></script>
 ```
 
 If you use a site builder (WordPress, Shopify, Carrd…), use its

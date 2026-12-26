@@ -23,6 +23,7 @@
 import { env, exports } from 'cloudflare:workers';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { runScheduledTick } from '../src/handlers/scheduled';
+import { sessionToken } from '../src/lib/visitorSession';
 
 const SELF = (exports as unknown as { default: { fetch: (input: RequestInfo, init?: RequestInit) => Promise<Response> } }).default;
 const SECRET = 'test-shared-secret';
@@ -300,10 +301,11 @@ describe('Pass 5 — team answering (premium)', () => {
     const rows = await env.DB.prepare(`SELECT COUNT(*) AS c FROM chat_messages WHERE text = 'post removal'`).first<{ c: number }>();
     expect(rows?.c).toBe(0);
 
-    // fan-out no longer includes the member
+    // fan-out no longer includes the member (Pass 24: the send resumes the
+    // SEEDED session through the signed token — raw ids only birth new ones)
     await SELF.fetch('https://example.com/api/chat', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-standby-session': await sessionToken(sess, biz.siteId, env) },
       body: JSON.stringify({ site_key: biz.siteKey, session_id: sess, client_message_id: 'tm8-1', text: 'after removal' }),
     });
     const memberCopies = await env.DB.prepare(
@@ -324,7 +326,7 @@ describe('Pass 5 — team answering (premium)', () => {
 
     await SELF.fetch('https://example.com/api/chat', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-standby-session': await sessionToken(sess, biz.siteId, env) },
       body: JSON.stringify({ site_key: biz.siteKey, session_id: sess, client_message_id: 'tm9-1', text: 'after downgrade' }),
     });
     const memberCopies = await env.DB.prepare(

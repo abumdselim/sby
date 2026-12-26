@@ -1,5 +1,5 @@
 // Standby — visitor-facing chat API.
-//   GET  /api/chat/bootstrap?site_key=...  → config + history + session cookie
+//   GET  /api/chat/bootstrap?site_key=...  → config + history + session (cookie + signed token, Pass 24)
 //   POST /api/chat                          → send (idempotent by client_message_id)
 //   GET  /api/chat/poll?session&after        → messages after cursor, capped 25
 // Order of defenses (cheapest first, all BEFORE any D1 write):
@@ -18,10 +18,10 @@ import { enqueueOutbox, enqueueOutboxStmt } from '../lib/outbox';
 import { MEDIA_ID_RE, MEDIA_MAX_BYTES, maxBytesForKind, sniffForKind, clampDim, clampDur, sanitizeMediaName, type MediaMeta, type MediaKind } from '../lib/media';
 import { putMediaObject, getMediaObject, getMediaObjectRange, checkStorageBudget } from '../lib/mediaStore';
 import { planForSite, featuresForSite, dailyLimitFor, warnThreshold, FREE_DAILY_MESSAGES, FREE_DAILY_PHOTOS, FREE_PHOTO_MAX_BYTES } from '../lib/plan';
+import { sessionCookie, sessionToken, readVisitorSession } from '../lib/visitorSession';
 import { tokenFor } from './telegramWebhook';
 
 const HISTORY_CAP = 25;
-const SESSION_COOKIE = 'standby_session';
 
 interface ChatPostBody {
   site_key?: string;
@@ -76,9 +76,15 @@ export async function handleBootstrap(request: Request, env: Env): Promise<Respo
   };
   if (features.photo) capabilities.photoMaxBytes = media ? MEDIA_MAX_BYTES : FREE_PHOTO_MAX_BYTES;
 
-  // Session restored from a signed cookie set HERE — never from a client-sent
-  // session id, so sessions can't be hijacked by guessing.
-  let sessionId: string | null | undefined = await readSessionCookie(request, site.id, env);
+  // Session restored from the signed cookie OR the X-Standby-Session token
+  // (Pass 24) — never from a client-sent raw session id, so existing sessions
+  // can't be hijacked by guessing. The response ALWAYS carries a signed token:
+  // restored → same session, sliding 30-day expiry; no session → a freshly
+  // PROVISIONED id + token (still no row — POST /api/chat creates it).
+  // Provisioning in the JSON is what lets a first-time visitor send at all:
+  // the widget's composer no longer waits for a session that only existed in
+  // a cookie the cross-site iframe could never keep (Pass 24 first-send fix).
+  let sessionId: string | null | undefined = await readVisitorSession(request, site.id, env);
   let history: ChatMessageRow[] = [];
   let visitorName: string | null = null;
   if (sessionId) {
@@ -101,6 +107,8 @@ export async function handleBootstrap(request: Request, env: Env): Promise<Respo
     }
   }
 
+  const provisioned = !sessionId ? newId() : null;
+  const bodySession = sessionId ?? provisioned!;
   const res = jsonOk({
     greeting: cfg.greeting,
     color: cfg.accent_color,
@@ -108,16 +116,15 @@ export async function handleBootstrap(request: Request, env: Env): Promise<Respo
     offline,
     capabilities,
     hide_branding: !!cfg.hide_branding, // premium-only footer removal (enforced at the config write)
-    session_id: sessionId ?? null,
+    session_id: bodySession,
+    session_token: await sessionToken(bodySession, site.id, env),
     visitor_name: visitorName,
     history: history.map(serializeMessage),
   });
-  if (!sessionId) {
-    // Provision the session + visitor lazily on first send; here we only
-    // promise a cookie with a fresh (not-yet-created) session id.
-    const sid = newId();
-    res.headers.append('set-cookie', await sessionCookie(sid, site.id, env));
-    // Do not persist yet — POST /api/chat creates the rows atomically.
+  if (provisioned) {
+    // The session + visitor rows are provisioned lazily on first send;
+    // here we only hand out the identity (cookie + signed token).
+    res.headers.append('set-cookie', await sessionCookie(provisioned, site.id, env));
   }
   return res;
 }
@@ -165,17 +172,29 @@ export async function handleChatPost(request: Request, env: Env): Promise<Respon
   const phone = body.phone ? body.phone.trim().slice(0, 24) : null;
   if (phone && !/^[+0-9 ()-]{5,24}$/.test(phone)) throw new ApiError(400, 'bad_request', 'bad phone');
 
-  // Session: from signed cookie (preferred), else the client-sent session id
-  // (the cookie will be set on this response so later requests upgrade to the
-  // signed path — the client-sent id is only accepted once, at session birth).
-  let sessionId = await readSessionCookie(request, site.id, env);
+  // Session (Pass 24): signed cookie or X-Standby-Session token first. A RAW
+  // client-sent session_id is accepted ONLY at true birth — no session row
+  // with that id may exist (an old cached widget's very first send). A raw id
+  // for an EXISTING session is ignored without comment (treated exactly like
+  // a missing id → a brand-new session; no error, no oracle about the id),
+  // because once cookies can't be relied on cross-site, the raw id is a
+  // bearer credential and it appears in WebSocket URLs.
+  let sessionId = await readVisitorSession(request, site.id, env);
+  let rawBirth = false;
   if (!sessionId && body.session_id && /^[A-Za-z0-9_-]{8,64}$/.test(body.session_id)) {
-    sessionId = body.session_id;
+    const exists = await env.DB.prepare(`SELECT id FROM sessions WHERE id = ?`)
+      .bind(body.session_id)
+      .first<{ id: string }>();
+    if (!exists) {
+      sessionId = body.session_id;
+      rawBirth = true; // true birth — the new-session cooldown applies
+    }
   }
-  const creating = !sessionId;
+  const creating = !sessionId; // server-generated id birth
   if (!sessionId) {
     sessionId = newId();
   }
+  const isNewSession = creating || rawBirth;
 
   // Idempotency: same client_message_id → same row, no duplicate.
   if (body.client_message_id) {
@@ -202,8 +221,9 @@ export async function handleChatPost(request: Request, env: Env): Promise<Respon
   const ipRes = await checkLimits(guard, 'msg', IP_LIMITS);
   if (!ipRes.allowed) throw new ApiError(429, 'rate_limited', 'Too many messages from your network', ipRes.retryAfterMs);
 
-  // New-session cooldown: max 3 messages in the session's first 30 s.
-  if (creating) {
+  // New-session cooldown: max 3 messages in the session's first 30 s —
+  // applies to BOTH kinds of birth (server-generated and raw-accepted).
+  if (isNewSession) {
     const cd = await room.cooldownCheck(NEW_SESSION_COOLDOWN.limit, NEW_SESSION_COOLDOWN.windowMs);
     if (!cd.allowed) throw new ApiError(429, 'rate_limited', 'Slow down a little', cd.retryAfterMs);
   }
@@ -257,8 +277,9 @@ export async function handleChatPost(request: Request, env: Env): Promise<Respon
     created_at: stored.createdAt,
     delivered: stored.notified,
     session_id: sessionId,
+    session_token: await sessionToken(sessionId, site.id, env), // Pass 24: the cross-site carrier
   });
-  if (creating) {
+  if (isNewSession) {
     res.headers.append('set-cookie', await sessionCookie(sessionId, site.id, env));
   }
   console.log(JSON.stringify({ route: 'chat_post', site_id: site.id, ms: Date.now() - started, status: 200 }));
@@ -475,7 +496,7 @@ export async function handlePoll(request: Request, env: Env): Promise<Response> 
   const after = url.searchParams.get('after') ?? '';
   const site = await lookupSite(env, siteKey);
   if (!site) throw new ApiError(404, 'invalid_site_key', 'unknown site');
-  const sessionId = await readSessionCookie(request, site.id, env);
+  const sessionId = await readVisitorSession(request, site.id, env);
   if (!sessionId) throw new ApiError(404, 'not_found', 'no session');
 
   const rows = await env.DB.prepare(
@@ -525,7 +546,7 @@ export async function handleMediaUpload(request: Request, env: Env): Promise<Res
   const site = await lookupSite(env, siteKey);
   if (!site || !site.is_active) throw new ApiError(404, 'invalid_site_key', 'unknown site');
 
-  const sessionId = await readSessionCookie(request, site.id, env);
+  const sessionId = await readVisitorSession(request, site.id, env);
   if (!sessionId) throw new ApiError(401, 'unauthorized', 'no session');
 
   const plan = await planForSite(env, site.id);
@@ -828,7 +849,7 @@ export async function handleChatRate(request: Request, env: Env): Promise<Respon
   }
   const site = await lookupSite(env, body.site_key);
   if (!site || !site.is_active) throw new ApiError(404, 'invalid_site_key', 'unknown site');
-  const sessionId = await readSessionCookie(request, site.id, env);
+  const sessionId = await readVisitorSession(request, site.id, env);
   if (!sessionId) throw new ApiError(401, 'unauthorized', 'no session');
   const sess = await env.DB.prepare(`SELECT id FROM sessions WHERE id = ? AND site_id = ?`)
     .bind(sessionId, site.id)
@@ -843,32 +864,6 @@ export async function handleChatRate(request: Request, env: Env): Promise<Respon
   return jsonOk({ rated: true });
 }
 
-// ---- session cookie (HMAC-signed, per-site namespaced) ----
-
-interface CookieSigner {
-  hmacHex: (secret: string, msg: string) => Promise<string>;
-}
-
-function cookieSigner(env: Env): CookieSigner {
-  // Lazy import keeps crypto.ts tree-shakeable in tests; env carries the secret.
-  return {
-    hmacHex: (secret: string, msg: string) =>
-      import('../lib/crypto').then((c) => c.hmacHex(secret, msg)),
-  };
-}
-
-async function sessionCookie(sessionId: string, siteId: string, env: Env): Promise<string> {
-  const sig = (await cookieSigner(env).hmacHex(env.MASTER_SECRET, `sess:${sessionId}:${siteId}`)).slice(0, 32);
-  const until = Date.now() + 30 * 24 * 3600 * 1000;
-  return `${SESSION_COOKIE}=${sessionId}.${sig}; Path=/; Max-Age=${Math.floor((until - Date.now()) / 1000)}; HttpOnly; Secure; SameSite=Lax`;
-}
-
-async function readSessionCookie(request: Request, siteId: string, env: Env): Promise<string | null> {
-  const raw = request.headers.get('cookie') ?? '';
-  const m = /(?:^|;\s*)standby_session=([^;]+)/.exec(raw);
-  if (!m) return null;
-  const [sid, sig] = m[1]!.split('.');
-  if (!sid || !sig) return null;
-  const expect = (await cookieSigner(env).hmacHex(env.MASTER_SECRET, `sess:${sid}:${siteId}`)).slice(0, 32);
-  return expect === sig ? sid : null;
-}
+// ---- session identity moved to src/lib/visitorSession.ts (Pass 24) —
+// one shared module: CHIPS cookie + signed token + the readVisitorSession
+// resolver used by bootstrap / chat / poll / media / rate and /api/ws.

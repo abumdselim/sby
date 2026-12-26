@@ -139,7 +139,21 @@ export default {
         return res;
       }
 
-      // Group A — static assets (widget.js, /widget/index.html, dashboard SPA)
+      // Group A — static assets (widget.js, /widget/index.html, dashboard SPA).
+      // SEO (Pass 24): HTML served from the alias hosts (try./www.) carries
+      // X-Robots-Tag: noindex so those copies never compete with the apex in
+      // search — the canonicals point at standby.im. Widget/API/MCP responses
+      // are never touched (the widget page carries its own <meta noindex>).
+      if (/^(try|www)\.standby\.im$/.test(url.hostname)) {
+        const res = await env.ASSETS.fetch(request);
+        const ctype = res.headers.get('content-type') ?? '';
+        if (ctype.includes('text/html') && !url.pathname.startsWith('/widget/') && !url.pathname.startsWith('/api/')) {
+          const headers = new Headers(res.headers);
+          headers.set('x-robots-tag', 'noindex');
+          return new Response(res.body, { status: res.status, headers });
+        }
+        return res;
+      }
       return env.ASSETS.fetch(request);
     } catch (e) {
       const res = errToResponse(e);

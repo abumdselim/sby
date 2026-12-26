@@ -4,6 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Privacy &amp; data — Standby</title>
+<link rel="canonical" href="https://standby.im/privacy/">
+<meta name="description" content="What Standby stores, for how long, and what it never does. Retention windows, monthly exports, and your Telegram's own copy.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Privacy &amp; data — Standby">
+<meta property="og:description" content="What Standby stores, for how long, and what it never does. Retention windows, monthly exports, and your Telegram's own copy.">
+<meta property="og:url" content="https://standby.im/privacy/">
+<meta property="og:image" content="https://standby.im/brand/og-image.png">
+<meta property="og:site_name" content="Standby">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Privacy &amp; data — Standby">
+<meta name="twitter:description" content="What Standby stores, for how long, and what it never does. Retention windows, monthly exports, and your Telegram's own copy.">
+<meta name="twitter:image" content="https://standby.im/brand/og-image.png">
 <meta name="description" content="What Standby stores, for how long, and what it never does. Retention windows, monthly exports, and your Telegram's own copy.">
 <style>
   :root { --navy:#0F172A; --ink:#0F172A; --body:#475569; --muted:#64748B; --line:#E2E8F0; --accent:#1B7CF7; --card:#fff; }
@@ -72,7 +84,7 @@
   </ul>
 
   <h2>Sessions &amp; security</h2>
-  <p>Visitors get one HMAC-signed, HttpOnly cookie scoped to your site (their chat session). Owners sign in with Telegram-signed data or a password; sessions are signed cookies too. Owner identity is bound to one Telegram chat; cross-owner access is structurally impossible and covered by tests.</p>
+  <p>Visitors get one HMAC-signed, site-bound session identity: an HttpOnly cookie where the browser allows it, plus a signed token the widget carries itself — so the conversation survives reload and navigation on your site without any cookie on <i>your</i> site (there are no third-party tracking cookies, ever). Owners sign in with Telegram-signed data or a password; sessions are signed cookies too. Owner identity is bound to one Telegram chat; cross-owner access is structurally impossible and covered by tests.</p>
 
   <h2>Self-hosting</h2>
   <p>Standby is open and self-hostable — run your own Worker with your own D1/KV/R2 and the data story becomes entirely yours. The repo includes a self-hosting guide.</p>
@@ -81,6 +93,7 @@
     <span>© 2026 Standby</span>
     <a href="/">Home</a>
     <a href="/premium/">Premium</a>
+    <a href="/terms/">Terms &amp; refunds</a>
     <a href="https://github.com/abumdselim/sby">Open repo</a>
   </footer>
 </div>

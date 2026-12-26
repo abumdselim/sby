@@ -20,6 +20,7 @@
 import { env, exports } from 'cloudflare:workers';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { hashPassword, verifyPassword } from '../src/lib/crypto';
+import { sessionToken } from '../src/lib/visitorSession';
 
 const SELF = (exports as unknown as { default: { fetch: (input: RequestInfo, init?: RequestInit) => Promise<Response> } }).default;
 const SECRET = 'test-shared-secret';
@@ -263,16 +264,22 @@ describe('Pass 4 — hosted accounts', () => {
     const send = (body: Record<string, unknown>) =>
       SELF.fetch('https://example.com/api/chat', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: {
+          'content-type': 'application/json',
+          // Pass 24: the second send targets an EXISTING session — raw ids
+          // only birth new ones now, so the signed token carries the resume.
+          'x-standby-session': sessionTokenValue,
+        },
         body: JSON.stringify({ site_key: reg.site_key, ...body }),
       });
-    await send({ session_id: 'lead-session-01', client_message_id: 'a8-1', text: 'hi', name: 'Karim', email: 'karim@shop.com', phone: '+8801811' });
+    const sessionTokenValue = await sessionToken('lead-session-01', reg.site_id, env);
+    await send({ client_message_id: 'a8-1', text: 'hi', name: 'Karim', email: 'karim@shop.com', phone: '+8801811' });
     let visitor = await env.DB.prepare(`SELECT * FROM visitors LIMIT 1`).first<any>();
     expect(visitor?.display_name).toBe('Karim');
     expect(visitor?.email).toBe('karim@shop.com');
     expect(visitor?.phone).toBe('+8801811');
 
-    await send({ session_id: 'lead-session-01', client_message_id: 'a8-2', text: 'here is my new email', email: 'karim2@shop.com' });
+    await send({ client_message_id: 'a8-2', text: 'here is my new email', email: 'karim2@shop.com' });
     visitor = await env.DB.prepare(`SELECT * FROM visitors LIMIT 1`).first<any>();
     expect(visitor?.email).toBe('karim2@shop.com');
     expect(visitor?.display_name).toBe('Karim'); // name unchanged

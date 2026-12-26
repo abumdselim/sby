@@ -26,13 +26,13 @@ The loader reads `window.STANDBY` before it draws anything:
 <script>
 window.STANDBY = {
   siteKey:  "yoursitekey...",          // required — from the dashboard snippet
-  baseUrl:  "https://try.standby.im", // required on your own site — your deployment's origin
+  baseUrl:  "https://standby.im", // required on your own site — your deployment's origin
   color:    "#1B7CF7",                 // optional override of the launcher color
   position: "bottom-left",             // optional override ("bottom-right" default)
   ariaLabel:"Chat with us"            // optional — the launcher's accessibility label
 };
 </script>
-<script src="https://try.standby.im/widget.js" defer></script>
+<script src="https://standby.im/widget.js" defer></script>
 ```
 
 Page-level overrides win over the customizer — useful for a different corner

@@ -18,7 +18,7 @@ This repo contains the full documentation set **and the built product**:
   (unlimited under fair use, full-quality photos, voice/file/video ≤8 MB,
   365-day history, the monthly Telegram report with CSV + HTML exports,
   media on private R2). Deployed live at **https://standby.im** (also served
-  at https://try.standby.im — both hosts run the same Worker; register:
+  at https://standby.im — the `try.` subdomain remains a permanent alias of the same Worker; register:
   `/register/`, Mini App: `/mini/`, premium: `/premium/`, privacy:
   `/privacy/`, live widget demo: `/demo/`, legacy dashboard: `/admin/`).
   Build log:
@@ -66,18 +66,20 @@ This repo contains the full documentation set **and the built product**:
 
 ## Platform Summary
 
-- One Cloudflare Worker (`standby-core`) behind three hostnames:
-  `standby.im` (landing), `chat.standby.im` (widget + visitor API + webhook),
-  `dashboard.standby.im` (owner dashboard).
+- One Cloudflare Worker (`standby-core`) on a single production host, the
+  apex `standby.im` (the `try.` subdomain and `www.` are permanent aliases of
+  the same Worker; the blueprint's separate `chat.` / `dashboard.` hostnames
+  are intentionally not deployed — one host keeps cookies, CSP and the asset
+  surface simple, and visitors' privacy does not depend on hostname splits).
 - Storage: D1 (source of truth), KV (read cache only), Durable Objects
   (WebSocket hibernation + rate counters).
 - Telegram Bot API is the only external dependency.
 - Runs entirely on the Cloudflare free tier at target scale. Capacity is
   **measured, not modeled**: the synthetic load test (`app/tests/load.test.ts`)
   runs the real handlers against real D1 and audits the live schema —
-  **9 rows_written per visitor message, 19 per full round-trip**, so the
-  D1 free-tier cap of 100k rows_written/day buys **~5,300 round-trips/day
-  (~11,100 visitor messages/day); your workload varies**.
+  **10 rows_written per visitor message, 21 per full round-trip**, so the
+  D1 free-tier cap of 100k rows_written/day buys **~4,700 round-trips/day
+  (~10,000 visitor messages/day); your workload varies**.
 
 ---
 Generated December 2026 · Standby Engineering Series v2.2 (v2.1 + the shipped passes — hosted accounts, team answering, Mini App, self-serve accounts, premium checkout; see `app/WORKLOG.md`)

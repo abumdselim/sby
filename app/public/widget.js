@@ -1,7 +1,7 @@
 /* Standby widget loader — ~2 KB gzipped (chat-bubble icon, ✕ morph and the
    spring open/close choreography ride inside that budget).
-   Usage: <script>window.STANDBY={siteKey:"...",baseUrl:"https://chat.standby.im"};</script>
-          <script src="https://chat.standby.im/widget.js" defer></script> */
+   Usage: <script>window.STANDBY={siteKey:"...",baseUrl:"https://standby.im"};</script>
+          <script src="https://standby.im/widget.js" defer></script> */
 (function () {
   var cfg = window.STANDBY;
   if (!cfg || !cfg.siteKey) return;

@@ -36,6 +36,8 @@ hashes only in D1; rotate/revoke anytime.
   compact comparison, and a mock of the monthly Telegram report
 - `/privacy/` — privacy & data: what is stored, retention windows (15/7 days
   Free · 365 days Premium), monthly exports, what Standby never does
+- `/terms/` — Terms & Refund Policy: acceptable use, manual bKash payments,
+  the 7-day refund window (same bKash number back), retention, availability
 - `/widget/index.html?site_key=…` — the chat panel (iframe app)
 - `/mini/` — Telegram Mini App dashboard
 - `/admin/` — owner dashboard SPA
@@ -49,6 +51,19 @@ video, media, photoMaxBytes }` — per-kind bits (photos on every plan;
 voice/file/video Premium), `media` is the legacy any-non-photo bit, and
 `photoMaxBytes` is the compression target for the widget (1 MB Free, 2 MB
 Premium). Visitors never see plan wording anywhere.
+
+## Visitor sessions (Pass 24)
+
+The widget lives in an iframe on the CUSTOMER's site, where Safari/Firefox
+block or partition third-party cookies — so sessions ride a signed token
+(`<sessionId>.<exp>.<sig>`, HMAC-SHA256 with MASTER_SECRET, site-bound,
+30-day expiry) returned by bootstrap and POST /api/chat. Every visitor
+endpoint accepts `X-Standby-Session`; the WebSocket takes `st=`. The
+HttpOnly cookie (`SameSite=None; Partitioned; Path=/api/` — CHIPS) still
+works where browsers allow it. A raw unsigned session_id only births NEW
+sessions; an existing session can never be resumed without the signature.
+Storage on the visitor's side: localStorage per top-level site (the exact
+survival scope), sessionStorage then memory fallbacks.
 
 ## Media & storage
 

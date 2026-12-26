@@ -37,6 +37,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { planForSite, featuresForSite, FREE_DAILY_MESSAGES, PREMIUM_DAILY_MESSAGES } from '../src/lib/plan';
 import { sniffForKind, sniffVideo } from '../src/lib/media';
 import { runScheduledTick } from '../src/handlers/scheduled';
+import { sessionToken } from '../src/lib/visitorSession';
 
 const SELF = (exports as unknown as { default: { fetch: (input: RequestInfo, init?: RequestInit) => Promise<Response> } }).default;
 const SECRET = 'test-shared-secret';
@@ -146,10 +147,13 @@ async function seedVisitorMessages(siteId: string, sessionId: string, n: number)
 }
 
 let cmid = 0;
-function postChat(siteKey: string, sessionId: string, text = 'hello'): Promise<Response> {
+async function postChat(siteKey: string, siteId: string, sessionId: string, text = 'hello'): Promise<Response> {
+  // Pass 24: the send resumes a SEEDED (existing) session, so it must carry
+  // the signed visitor token — a raw session_id only births new sessions now.
+  const tok = await sessionToken(sessionId, siteId, env);
   return SELF.fetch('https://example.com/api/chat', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'cf-connecting-ip': nextIp() },
+    headers: { 'content-type': 'application/json', 'x-standby-session': tok, 'cf-connecting-ip': nextIp() },
     body: JSON.stringify({ site_key: siteKey, session_id: sessionId, client_message_id: `cm-${++cmid}`, text }),
   });
 }
@@ -216,7 +220,7 @@ describe('PL — plan tiers & message quota', () => {
 
     // Message 2 of the day (the seeded anchor is #1) → notify attempted
     // (outbox row, Telegram unreachable).
-    const r1 = await postChat(biz.siteKey, sid, 'first');
+    const r1 = await postChat(biz.siteKey, biz.siteId, sid, 'first');
     expect(r1.status).toBe(200);
     const b1 = (await r1.json()) as { ok: boolean; delivered: boolean };
     expect(b1.ok).toBe(true);
@@ -225,7 +229,7 @@ describe('PL — plan tiers & message quota', () => {
 
     // 100 total today (1 seed + 1 real + 98 seeded), then the 101st.
     await seedVisitorMessages(biz.siteId, sid, 98);
-    const r101 = await postChat(biz.siteKey, sid, 'over');
+    const r101 = await postChat(biz.siteKey, biz.siteId, sid, 'over');
     expect(r101.status).toBe(200); // the visitor never sees billing state
     const b101 = (await r101.json()) as { ok: boolean; delivered: boolean; soft_fail: boolean };
     expect(b101.ok).toBe(true);
@@ -253,8 +257,8 @@ describe('PL — plan tiers & message quota', () => {
     await env.DB.prepare(`INSERT OR IGNORE INTO quota_notices (site_id, day, kind) VALUES (?, ?, 'limit')`).bind(biz.siteId, yesterday).run();
 
     await seedVisitorMessages(biz.siteId, sid, 99);
-    await postChat(biz.siteKey, sid, 'one'); // 101st
-    await postChat(biz.siteKey, sid, 'two'); // 102nd
+    await postChat(biz.siteKey, biz.siteId, sid, 'one'); // 101st
+    await postChat(biz.siteKey, biz.siteId, sid, 'two'); // 102nd
     const rows = await quotaRows(biz.siteId);
     const todays = rows.filter((r) => r.day === today && r.kind === 'limit');
     expect(todays.length).toBe(1); // once per site per day — 102nd sends nothing more
@@ -264,8 +268,8 @@ describe('PL — plan tiers & message quota', () => {
     const biz = await setupBusiness();
     const sid = await seedAnchoredSession(biz.siteId, 1);
     await seedVisitorMessages(biz.siteId, sid, 78);
-    await postChat(biz.siteKey, sid, 'eightieth'); // #80
-    await postChat(biz.siteKey, sid, 'eightyfirst'); // #81
+    await postChat(biz.siteKey, biz.siteId, sid, 'eightieth'); // #80
+    await postChat(biz.siteKey, biz.siteId, sid, 'eightyfirst'); // #81
     const rows = await quotaRows(biz.siteId);
     expect(rows.filter((r) => r.kind === 'warn80').length).toBe(1);
 
@@ -273,7 +277,7 @@ describe('PL — plan tiers & message quota', () => {
     const prem = await setupBusiness('Prem Biz', true);
     const sid2 = await seedAnchoredSession(prem.siteId, 1);
     await seedVisitorMessages(prem.siteId, sid2, 78);
-    await postChat(prem.siteKey, sid2, 'eightieth');
+    await postChat(prem.siteKey, prem.siteId, sid2, 'eightieth');
     expect((await quotaRows(prem.siteId)).filter((r) => r.kind === 'warn80').length).toBe(0);
   });
 
@@ -282,14 +286,14 @@ describe('PL — plan tiers & message quota', () => {
     const sid = await seedAnchoredSession(prem.siteId, 1);
 
     await seedVisitorMessages(prem.siteId, sid, 98);
-    const r100 = await postChat(prem.siteKey, sid, 'hundredth'); // #100
+    const r100 = await postChat(prem.siteKey, prem.siteId, sid, 'hundredth'); // #100
     expect(r100.status).toBe(200);
     const b100 = (await r100.json()) as { ok: boolean; soft_fail?: boolean };
     expect(b100.ok).toBe(true);
     expect(b100.soft_fail).toBeUndefined(); // no visible limit at 100
 
     await seedVisitorMessages(prem.siteId, sid, PREMIUM_DAILY_MESSAGES - 100);
-    const r2001 = await postChat(prem.siteKey, sid, 'over-fair-use');
+    const r2001 = await postChat(prem.siteKey, prem.siteId, sid, 'over-fair-use');
     const b2001 = (await r2001.json()) as { ok: boolean; soft_fail: boolean };
     expect(b2001.soft_fail).toBe(true); // the internal cap engages
     const row = await env.DB.prepare(`SELECT quota_skipped FROM chat_messages WHERE site_id = ? AND text = 'over-fair-use'`).bind(prem.siteId).first<{ quota_skipped: number }>();
@@ -318,7 +322,7 @@ describe('PL — plan tiers & message quota', () => {
       `SELECT COUNT(*) AS c FROM chat_messages WHERE site_id = ? AND role = 'visitor' AND created_at >= ?`,
     ).bind(biz.siteId, `${new Date().toISOString().slice(0, 10)}T00:00:00`).first<{ c: number }>();
     expect(counted!.c).toBeGreaterThanOrEqual(100);
-    const r = await postChat(biz.siteKey, sid, 'still over');
+    const r = await postChat(biz.siteKey, biz.siteId, sid, 'still over');
     const b = (await r.json()) as { soft_fail: boolean };
     expect(b.soft_fail).toBe(true);
   });
@@ -330,7 +334,7 @@ describe('PL — plan tiers & message quota', () => {
     // makes 1, then 3 seeded → 4 rows: the next POST is the 5th > 3.
     await env.DB.prepare(`INSERT INTO owner_quotas (telegram_user_id, messages_per_day) VALUES (?, 3)`).bind(OWNER).run();
     await seedVisitorMessages(biz.siteId, sid, 3);
-    const r4 = await postChat(biz.siteKey, sid, 'fourth');
+    const r4 = await postChat(biz.siteKey, biz.siteId, sid, 'fourth');
     const b4 = (await r4.json()) as { soft_fail: boolean };
     expect(b4.soft_fail).toBe(true); // 4 > override 3
 
@@ -340,7 +344,7 @@ describe('PL — plan tiers & message quota', () => {
     const sid2 = await seedAnchoredSession(other.siteId, 1);
     await env.DB.prepare(`INSERT INTO owner_quotas (telegram_user_id) VALUES (?)`).bind(OTHER).run(); // default 1000
     await seedVisitorMessages(other.siteId, sid2, 98);
-    const r100 = await postChat(other.siteKey, sid2, 'hundredth');
+    const r100 = await postChat(other.siteKey, other.siteId, sid2, 'hundredth');
     const b100 = (await r100.json()) as { soft_fail?: boolean };
     expect(b100.soft_fail).toBeUndefined(); // #100 accepted — no override
     expect(FREE_DAILY_MESSAGES).toBe(100);
@@ -396,7 +400,7 @@ describe('PM — media is Premium-only', () => {
     const sid = await seedAnchoredSession(biz.siteId, 1);
     const res = await SELF.fetch('https://example.com/api/chat', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'cf-connecting-ip': nextIp() },
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': nextIp(), 'x-standby-session': await sessionToken(sid, biz.siteId, env) },
       body: JSON.stringify({ site_key: biz.siteKey, session_id: sid, text: 'with media', media_id: 'a'.repeat(32) }),
     });
     // No media_assets row for aaaa… → kind unknown → the send proceeds and
@@ -587,12 +591,12 @@ describe('PV — video (Premium)', () => {
     });
     const { media_id } = (await up.json()) as { media_id: string };
     const sid = await seedAnchoredSession(prem.siteId, 1);
-    const res = await postChat(prem.siteKey, sid, 'our roastery in 10 seconds');
+    const res = await postChat(prem.siteKey, prem.siteId, sid, 'our roastery in 10 seconds');
     // (postChat sends text only — rebuild with media_id via the raw API)
     expect(res.status).toBe(200); // text path alive
     const send = await SELF.fetch('https://example.com/api/chat', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'cf-connecting-ip': nextIp() },
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': nextIp(), 'x-standby-session': await sessionToken(sid, prem.siteId, env) },
       body: JSON.stringify({ site_key: prem.siteKey, session_id: sid, client_message_id: `cm-${++cmid}`, text: 'a tour', media_id }),
     });
     expect(send.status).toBe(200);
@@ -623,7 +627,7 @@ describe('PV — video (Premium)', () => {
     const { media_id } = (await up.json()) as { media_id: string };
     await SELF.fetch('https://example.com/api/chat', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'cf-connecting-ip': nextIp() },
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': nextIp(), 'x-standby-session': await sessionToken(sid, prem.siteId, env) },
       body: JSON.stringify({ site_key: prem.siteKey, session_id: sid, client_message_id: `cm-${++cmid}`, text: '', media_id }),
     });
     const before = await env.DB.prepare(`SELECT attempts FROM pending_notifications WHERE site_id = ? ORDER BY created_at DESC LIMIT 1`).bind(prem.siteId).first<{ attempts: number }>();

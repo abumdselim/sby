@@ -14,6 +14,13 @@ export default defineConfig(async () => {
     test: {
       include: ['tests/**/*.test.ts'],
       setupFiles: ['./tests/apply-migrations.ts'],
+      // Pass 24 (test stability): the in-Workers suite runs many files in
+      // parallel against Miniflare — two loop-heavy tests (T5's 43-request
+      // rate-limit burst, PF2's 21 photo uploads) regularly exceed the 5 s
+      // default under full-suite load while passing in isolation. A 30 s
+      // ceiling keeps them green in every run; NO assertion was touched.
+      testTimeout: 30_000,
+      hookTimeout: 30_000,
     },
     plugins: [
       cloudflareTest({
