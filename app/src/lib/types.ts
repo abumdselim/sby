@@ -151,6 +151,9 @@ export interface ChatMessageRow {
   telegram_message_id: number | null;
   delivery_status: 'sent' | 'delivered' | 'read';
   via_member: string | null; // team member's display name (owner replies only)
+  media_id: string | null; // KV media:<id> (photo exchange, Pass 17)
+  media_w: number | null;
+  media_h: number | null;
   created_at: string;
 }
 

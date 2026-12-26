@@ -28,6 +28,10 @@
     leadName: document.getElementById('lead-name'),
     leadEmail: document.getElementById('lead-email'),
     leadPhone: document.getElementById('lead-phone'),
+    attach: document.getElementById('attach'),
+    file: document.getElementById('file'),
+    lightbox: document.getElementById('lightbox'),
+    lightboxImg: document.getElementById('lightbox-img'),
   };
 
   var state = {
@@ -65,10 +69,42 @@
   });
 
   // ---- rendering ----
+  // seen: server message ids already rendered — one Set guards against the
+  // same row arriving twice via poll + WebSocket replay (images especially:
+  // a duplicated <img> doubles KV reads for nothing).
+  var seen = {};
   function addMsg(m, pending) {
+    if (m.id) {
+      if (seen[m.id]) return null;
+      seen[m.id] = true;
+    }
     var div = document.createElement('div');
     div.className = 'msg ' + m.role + (pending ? ' pending' : '');
-    div.textContent = m.text;
+    if (m.media && typeof m.media.id === 'string') {
+      div.className += ' media';
+      var src = m.media.id.indexOf('blob:') === 0 ? m.media.id
+        : (/^[0-9a-f]{32}$/.test(m.media.id) ? base + '/api/media/' + m.media.id : null);
+      if (src) {
+        var img = document.createElement('img');
+        img.className = 'pic';
+        img.alt = 'photo';
+        img.loading = 'lazy';
+        img.src = src;
+        if (m.media.w && m.media.h) {
+          img.width = m.media.w;
+          img.height = m.media.h;
+          img.style.aspectRatio = m.media.w + ' / ' + m.media.h;
+        }
+        img.addEventListener('click', function () { openLightbox(src); });
+        img.addEventListener('error', function () {
+          // media expired (90-day KV TTL): keep the caption, drop the box
+          img.remove();
+          if (!m.text) div.appendChild(document.createTextNode('📷'));
+        });
+        div.appendChild(img);
+      }
+    }
+    if (m.text) div.appendChild(document.createTextNode(m.text));
     var meta = document.createElement('div');
     meta.className = 'meta';
     var t = new Date(m.created_at || Date.now());
@@ -174,6 +210,7 @@
           optimistic.classList.remove('pending');
           var marks = optimistic.querySelector('.meta span');
           if (marks) marks.textContent = b.delivered ? ' ✓✓' : ' ✓';
+          if (b.message_id) seen[b.message_id] = true;
           if (b.session_id) state.sessionId = b.session_id;
           connectWs();
           resetPoll();
@@ -203,6 +240,150 @@
       el.composer.dispatchEvent(evt);
     }, { once: true });
   }
+
+  // ---- photo exchange (Pass 17) ----
+  // 📎 → file → canvas-resize to ≤1280px JPEG (strips EXIF as a side effect)
+  // → POST /api/chat/media (raw bytes, signed session cookie) → POST /api/chat
+  // with {media_id, caption}. The optimistic bubble previews the LOCAL blob —
+  // the visitor sees their own photo instantly, zero extra KV reads.
+  el.attach.addEventListener('click', function () { el.file.click(); });
+  el.file.addEventListener('change', function () {
+    var f = el.file.files && el.file.files[0];
+    el.file.value = '';
+    if (!f || !state.sessionId) return;
+    if (!/^image\/(jpeg|png|webp)$/.test(f.type)) {
+      systemLine('Images only — JPG, PNG or WebP.');
+      return;
+    }
+    toJpeg(f, function (blob, w, h) {
+      if (!blob) { systemLine("Couldn't read that image."); return; }
+      if (blob.size > 2 * 1024 * 1024) {
+        systemLine('That image is too large even after resizing.');
+        return;
+      }
+      var caption = el.text.value.trim();
+      el.text.value = '';
+      var localUrl = URL.createObjectURL(blob);
+      var bubble = addMsg({ role: 'visitor', text: caption, media: { id: localUrl, w: w, h: h }, created_at: new Date().toISOString() }, true);
+      el.attach.classList.add('sending');
+      el.send.disabled = true;
+      uploadPhoto(blob, w, h).then(function (r) {
+        el.attach.classList.remove('sending');
+        el.send.disabled = false;
+        if (!r || !r.ok || !r.media_id) { failMedia(bubble, localUrl); return; }
+        postChat({ media_id: r.media_id, text: caption }, bubble, localUrl);
+      });
+    });
+  });
+
+  function uploadPhoto(blob, w, h) {
+    var q = '?site_key=' + encodeURIComponent(siteKey) + '&w=' + w + '&h=' + h;
+    return fetch(base + '/api/chat/media' + q, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'content-type': blob.type || 'image/jpeg' },
+      body: blob,
+    }).then(function (r) { return r.json(); }).catch(function () { return null; });
+  }
+
+  function postChat(extra, bubble, localUrl) {
+    var cmid = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()) + Date.now());
+    var body = {
+      site_key: siteKey,
+      session_id: state.sessionId,
+      client_message_id: cmid,
+      page_url: referrer,
+      name: state.lead.name,
+      email: state.lead.email,
+      phone: state.lead.phone,
+      website: el.website.value,
+    };
+    for (var k in extra) body[k] = extra[k];
+    return fetch(base + '/api/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(body),
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (b) {
+        el.send.disabled = false;
+        if (b.ok) {
+          finishOk(bubble, b);
+        } else if (b.error && b.error.code === 'rate_limited') {
+          bubble.remove();
+          if (localUrl) URL.revokeObjectURL(localUrl);
+          systemLine("You're sending fast — take a breath.");
+          el.send.disabled = true;
+          setTimeout(function () { el.send.disabled = false; }, b.retryAfterMs || 5000);
+        } else {
+          failMedia(bubble, localUrl);
+        }
+        return b;
+      })
+      .catch(function () { el.send.disabled = false; failMedia(bubble, localUrl); });
+  }
+
+  function finishOk(bubble, b) {
+    bubble.classList.remove('pending');
+    var marks = bubble.querySelector('.meta span');
+    if (marks) marks.textContent = b.delivered ? ' ✓✓' : ' ✓';
+    if (b.message_id) seen[b.message_id] = true;
+    if (b.session_id) state.sessionId = b.session_id;
+    connectWs();
+    resetPoll();
+  }
+
+  function failMedia(bubble, localUrl) {
+    bubble.remove();
+    if (localUrl) URL.revokeObjectURL(localUrl);
+    systemLine('Could not send the photo — try again.');
+  }
+
+  function toJpeg(file, cb) {
+    var img = new Image();
+    var url = URL.createObjectURL(file);
+    img.onload = function () {
+      try {
+        var MAXD = 1280;
+        var w = img.naturalWidth || img.width;
+        var h = img.naturalHeight || img.height;
+        var s = Math.min(1, MAXD / Math.max(w, h));
+        var cw = Math.max(1, Math.round(w * s));
+        var ch = Math.max(1, Math.round(h * s));
+        var cv = document.createElement('canvas');
+        cv.width = cw;
+        cv.height = ch;
+        var ctx = cv.getContext('2d');
+        ctx.fillStyle = '#ffffff'; // flatten transparency before JPEG encoding
+        ctx.fillRect(0, 0, cw, ch);
+        ctx.drawImage(img, 0, 0, cw, ch);
+        URL.revokeObjectURL(url);
+        cv.toBlob(function (blob) { cb(blob, cw, ch); }, 'image/jpeg', 0.8);
+      } catch (e) {
+        URL.revokeObjectURL(url);
+        cb(null, 0, 0);
+      }
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); cb(null, 0, 0); };
+    img.src = url;
+  }
+
+  // ---- lightbox ----
+  function openLightbox(src) {
+    el.lightboxImg.src = src;
+    el.lightbox.classList.add('open');
+  }
+  el.lightbox.addEventListener('click', function () {
+    el.lightbox.classList.remove('open');
+    el.lightboxImg.src = '';
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && el.lightbox.classList.contains('open')) {
+      el.lightbox.classList.remove('open');
+      el.lightboxImg.src = '';
+    }
+  });
 
   // ---- WebSocket transport (hibernating DO) ----
   function connectWs() {
@@ -248,7 +429,13 @@
   function applyEvent(ev) {
     if (ev.seq && ev.seq <= state.lastSeq) return; // exactly-once by seq
     if (ev.seq) state.lastSeq = ev.seq;
-    addMsg({ role: 'owner', text: ev.text, created_at: new Date().toISOString() });
+    addMsg({
+      id: ev.message_id || null,
+      role: 'owner',
+      text: ev.text,
+      media: ev.media || null,
+      created_at: ev.created_at || new Date().toISOString(),
+    });
   }
 
   // ---- activity-adaptive poll fallback ----

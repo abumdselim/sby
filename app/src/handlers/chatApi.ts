@@ -11,10 +11,11 @@ import type { Env, SiteRow, SiteConfigRow, SessionRow, ChatMessageRow, VisitorRo
 import { ApiError, jsonOk, jsonErr, newId, newSiteKey, nowIso } from '../lib/types';
 import { ipHash, sealSecret } from '../lib/crypto';
 import { sanitizeText, CLIENT_TEXT_CAP } from '../lib/sanitize';
-import { sendOwnerNotification } from '../lib/telegram';
-import { checkLimits, SESSION_LIMITS, IP_LIMITS, NEW_SESSION_COOLDOWN } from '../lib/ratelimit';
+import { sendOwnerNotification, sendOwnerPhotoNotification } from '../lib/telegram';
+import { checkLimits, SESSION_LIMITS, IP_LIMITS, NEW_SESSION_COOLDOWN, MEDIA_SESSION_LIMITS, MEDIA_IP_LIMITS } from '../lib/ratelimit';
 import type { RoomApi, RateLimiter } from '../lib/ratelimit';
 import { enqueueOutbox, enqueueOutboxStmt } from '../lib/outbox';
+import { MEDIA_ID_RE, MEDIA_MAX_BYTES, MEDIA_MIMES, mediaKey, sniffImage, clampDim, putMedia, type MediaMeta, type MediaMime } from '../lib/media';
 import { tokenFor } from './telegramWebhook';
 
 const HISTORY_CAP = 25;
@@ -30,6 +31,7 @@ interface ChatPostBody {
   email?: string; // optional lead details (shown in dashboard/Mini App)
   phone?: string;
   website?: string; // honeypot — any value = bot
+  media_id?: string; // photo exchange: uploaded via POST /api/chat/media
 }
 
 // ---- bootstrap ----
@@ -90,7 +92,8 @@ export async function handleBootstrap(request: Request, env: Env): Promise<Respo
 export async function handleChatPost(request: Request, env: Env): Promise<Response> {
   const started = Date.now();
   const body = (await request.json().catch(() => null)) as ChatPostBody | null;
-  if (!body?.site_key || !body.text) throw new ApiError(400, 'bad_request', 'site_key and text required');
+  // text OR media — a photo may travel without a caption.
+  if (!body?.site_key || (!body.text && !body.media_id)) throw new ApiError(400, 'bad_request', 'site_key and text required');
 
   // Honeypot: any value → respond { ok: true } and store nothing.
   if (body.website) {
@@ -101,9 +104,13 @@ export async function handleChatPost(request: Request, env: Env): Promise<Respon
   if (!site || !site.is_active) throw new ApiError(404, 'invalid_site_key', 'unknown site');
   const cfg = await lookupConfig(env, site.id);
 
-  // Text hygiene (schema/length layer).
-  const text = sanitizeText(body.text);
-  if (!text || text.length > CLIENT_TEXT_CAP + 1500) throw new ApiError(400, 'bad_request', 'bad text');
+  // Text hygiene (schema/length layer). A photo may travel without a
+  // caption; a text-only message still needs text.
+  if (body.media_id !== undefined && !MEDIA_ID_RE.test(body.media_id)) {
+    throw new ApiError(400, 'bad_request', 'bad media id');
+  }
+  const text = sanitizeText(body.text ?? '');
+  if (!body.media_id && (!text || text.length > CLIENT_TEXT_CAP + 1500)) throw new ApiError(400, 'bad_request', 'bad text');
 
   // Optional lead details — validated loosely, stored with the visitor.
   const email = body.email ? body.email.trim().slice(0, 120) : null;
@@ -164,7 +171,7 @@ export async function handleChatPost(request: Request, env: Env): Promise<Respon
     .first<{ c: number }>();
   if ((usedToday?.c ?? 0) >= quota) {
     // soft-fail: normal 200, message stored, but no Telegram notification
-    await insertVisitorMessage(env, site, cfg, { sessionId, text, clientMessageId: body.client_message_id ?? null, name: body.name ?? null, email, phone, pageUrl: body.page_url ?? null, notify: false });
+    await insertVisitorMessage(env, site, cfg, { sessionId, text, clientMessageId: body.client_message_id ?? null, name: body.name ?? null, email, phone, pageUrl: body.page_url ?? null, mediaId: body.media_id ?? null, notify: false });
     return jsonOk({ delivered: false, soft_fail: true });
   }
 
@@ -176,6 +183,7 @@ export async function handleChatPost(request: Request, env: Env): Promise<Respon
     email,
     phone,
     pageUrl: body.page_url ?? null,
+    mediaId: body.media_id ?? null,
     notify: true,
   });
 
@@ -200,7 +208,19 @@ interface InsertArgs {
   email: string | null;
   phone: string | null;
   pageUrl: string | null;
+  mediaId: string | null; // photo message (Pass 17)
   notify: boolean;
+}
+
+/** Photo bytes for a media_id, from KV. null → degrade to the text card. */
+async function loadPhoto(env: Env, mediaId: string | null): Promise<{ bytes: Uint8Array; mime: MediaMime; w: number; h: number } | null> {
+  if (!mediaId || !MEDIA_ID_RE.test(mediaId)) return null;
+  const got = await env.CACHE.getWithMetadata<MediaMeta>(mediaKey(mediaId), 'arrayBuffer');
+  if (!got.value || !got.metadata) return null;
+  const bytes = new Uint8Array(got.value);
+  const mime = sniffImage(bytes);
+  if (!mime) return null;
+  return { bytes, mime, w: got.metadata.w ?? 0, h: got.metadata.h ?? 0 };
 }
 
 /** Commit point: the visitor message is durable in D1 BEFORE Telegram is
@@ -214,6 +234,9 @@ async function insertVisitorMessage(
   const now = nowIso();
   const visitorId = newId();
   const messageId = newId();
+
+  // Photo bytes ride KV (one read; a miss degrades to the text card).
+  const photo = await loadPhoto(env, args.mediaId);
 
   // Ensure visitor + session rows exist (idempotent re-send path).
   const sess = await env.DB.prepare(`SELECT visitor_id FROM sessions WHERE id = ?`)
@@ -247,9 +270,9 @@ async function insertVisitorMessage(
   stmts.push(
     env.DB.prepare(
       `INSERT INTO chat_messages
-       (id, site_id, session_id, role, text, client_message_id, telegram_message_id, delivery_status, created_at)
-       VALUES (?, ?, ?, 'visitor', ?, ?, NULL, 'sent', ?)`,
-    ).bind(messageId, site.id, args.sessionId, args.text, args.clientMessageId, now),
+       (id, site_id, session_id, role, text, client_message_id, telegram_message_id, delivery_status, media_id, media_w, media_h, created_at)
+       VALUES (?, ?, ?, 'visitor', ?, ?, NULL, 'sent', ?, ?, ?, ?)`,
+    ).bind(messageId, site.id, args.sessionId, args.text, args.clientMessageId, args.mediaId, photo?.w ?? null, photo?.h ?? null, now),
     env.DB.prepare(`UPDATE sessions SET last_message_at = ? WHERE id = ?`).bind(now, args.sessionId),
   );
   await env.DB.batch(stmts);
@@ -277,13 +300,15 @@ async function insertVisitorMessage(
   if (!token) return { messageId, createdAt: now, notified: false };
 
   const displayName = args.name ?? 'Visitor';
-  const r = await sendOwnerNotification(token, site.owner_chat_id, displayName, args.pageUrl, args.text, now);
+  const r = photo
+    ? await sendOwnerPhotoNotification(token, site.owner_chat_id, displayName, args.pageUrl, args.text, now, photo.bytes, photo.mime)
+    : await sendOwnerNotification(token, site.owner_chat_id, displayName, args.pageUrl, args.text || '📷', now);
   if (r.ok && r.messageId) {
     // R1: THIS id is the routing anchor.
     await env.DB.prepare(`UPDATE chat_messages SET telegram_message_id = ? WHERE id = ?`)
       .bind(r.messageId, messageId)
       .run();
-    await fanOutToTeam(env, site, messageId, args.sessionId, displayName, args.pageUrl, args.text, now);
+    await fanOutToTeam(env, site, messageId, args.sessionId, displayName, args.pageUrl, args.text, now, photo);
     return { messageId, createdAt: now, notified: true };
   }
   // Telegram failed (down/429/5xx): row stays; outbox reconciles for 24 h.
@@ -294,7 +319,7 @@ async function insertVisitorMessage(
     chat_message_id: messageId,
     error: r.error ?? 'unknown',
   });
-  await fanOutToTeam(env, site, messageId, args.sessionId, displayName, args.pageUrl, args.text, now);
+  await fanOutToTeam(env, site, messageId, args.sessionId, displayName, args.pageUrl, args.text, now, photo);
   return { messageId, createdAt: now, notified: false };
 }
 
@@ -312,6 +337,7 @@ async function fanOutToTeam(
   pageUrl: string | null,
   text: string,
   now: string,
+  photo?: { bytes: Uint8Array; mime: MediaMime } | null,
 ): Promise<void> {
   if (!site.is_shared) return; // teams exist only on hosted (account) sites
   const members = await env.DB.prepare(
@@ -325,8 +351,10 @@ async function fanOutToTeam(
 
   const sends = await Promise.all(
     members.results.map((m) =>
-      sendOwnerNotification(env.AUTH_BOT_TOKEN, m.chat_id, visitorName, pageUrl, text, now)
-        .then((r) => ({ chat_id: m.chat_id, r })),
+      (photo
+        ? sendOwnerPhotoNotification(env.AUTH_BOT_TOKEN, m.chat_id, visitorName, pageUrl, text, now, photo.bytes, photo.mime)
+        : sendOwnerNotification(env.AUTH_BOT_TOKEN, m.chat_id, visitorName, pageUrl, text || '📷', now)
+      ).then((r) => ({ chat_id: m.chat_id, r })),
     ),
   );
   const stmts: D1PreparedStatement[] = [];
@@ -383,8 +411,63 @@ function serializeMessage(m: ChatMessageRow): Record<string, unknown> {
     role: m.role,
     text: m.text,
     status: m.delivery_status,
+    media: m.media_id ? { id: m.media_id, w: m.media_w ?? 0, h: m.media_h ?? 0 } : null,
     created_at: m.created_at,
   };
+}
+
+// ---- media upload + serve (Pass 17) ----
+// POST /api/chat/media?site_key=…&w=…&h=…   body = RAW image bytes (≤2 MB).
+// Raw body keeps the handler tiny — the widget resizes to ≤1280px JPEG on a
+// canvas before it ever hits the network. Auth = the signed session cookie
+// (bootstrap sets it), rate limits live in the same DOs as text messages.
+export async function handleMediaUpload(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url);
+  const siteKey = url.searchParams.get('site_key') ?? '';
+  const site = await lookupSite(env, siteKey);
+  if (!site || !site.is_active) throw new ApiError(404, 'invalid_site_key', 'unknown site');
+
+  const sessionId = await readSessionCookie(request, site.id, env);
+  if (!sessionId) throw new ApiError(401, 'unauthorized', 'no session');
+
+  const room = env.SESSION_ROOM.get(env.SESSION_ROOM.idFromName(sessionId)) as unknown as RoomApi;
+  const sessRes = await checkLimits(room, 'media', MEDIA_SESSION_LIMITS);
+  if (!sessRes.allowed) throw new ApiError(429, 'rate_limited', 'Too many photos', sessRes.retryAfterMs);
+  const ip = request.headers.get('cf-connecting-ip') ?? '0.0.0.0';
+  const guard = env.IP_GUARD.get(env.IP_GUARD.idFromName(`${site.id}:${await ipHash(env.IP_PEPPER, ip)}`)) as unknown as RateLimiter;
+  const ipRes = await checkLimits(guard, 'media', MEDIA_IP_LIMITS);
+  if (!ipRes.allowed) throw new ApiError(429, 'rate_limited', 'Too many photos from your network', ipRes.retryAfterMs);
+
+  const bytes = new Uint8Array(await request.arrayBuffer());
+  if (!bytes.length) throw new ApiError(400, 'bad_request', 'empty body');
+  if (bytes.length > MEDIA_MAX_BYTES) throw new ApiError(400, 'bad_request', 'image too large (max 2 MB after resize)');
+  const mime = sniffImage(bytes);
+  if (!mime) throw new ApiError(400, 'bad_request', 'unsupported type (JPEG, PNG or WebP only)');
+
+  const w = clampDim(Number(url.searchParams.get('w')));
+  const h = clampDim(Number(url.searchParams.get('h')));
+  const id = await putMedia(env, bytes, mime, w, h);
+  console.log(JSON.stringify({ route: 'media_upload', site_id: site.id, ms: 0, status: 200 }));
+  return jsonOk({ media_id: id, w, h });
+}
+
+// GET /api/media/:id — capability-URL access (unguessable 32-hex id), served
+// immutable so repeat views are answered by Cloudflare's edge cache and cost
+// zero KV reads. Content-type comes from the stored magic-byte sniff.
+export async function handleMediaGet(request: Request, env: Env, id: string): Promise<Response> {
+  if (!MEDIA_ID_RE.test(id)) throw new ApiError(404, 'not_found', 'no media');
+  const got = await env.CACHE.getWithMetadata<MediaMeta>(mediaKey(id), 'arrayBuffer');
+  if (!got.value) throw new ApiError(404, 'not_found', 'no media');
+  const meta = got.metadata;
+  const mime = meta && MEDIA_MIMES.includes(meta.t) ? meta.t : 'application/octet-stream';
+  return new Response(got.value, {
+    headers: {
+      'content-type': mime,
+      'cache-control': 'public, max-age=31536000, immutable',
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': "default-src 'none'; sandbox",
+    },
+  });
 }
 
 export async function lookupSite(env: Env, siteKey: string): Promise<SiteRow | null> {

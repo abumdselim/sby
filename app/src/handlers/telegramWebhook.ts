@@ -5,7 +5,8 @@
 
 import type { Env, SiteRow, AccountRow, ChatMessageRow } from '../lib/types';
 import { timingSafeEqual } from '../lib/crypto';
-import { callBotApi, sanitizeForTelegram, escapeHtml, type TgUpdate, type TgMessage } from '../lib/telegram';
+import { callBotApi, sanitizeForTelegram, escapeHtml, pickTelegramPhoto, isImageDocument, downloadTelegramFile, type TgUpdate, type TgMessage } from '../lib/telegram';
+import { MEDIA_MAX_BYTES, sniffImage, putMedia } from '../lib/media';
 import { nowIso, newId, ACCOUNT_USER_ID_RE, TEAM_INVITE_CODE_RE, MAX_TEAM_MEMBERS } from '../lib/types';
 import type { OwnerPusher } from '../lib/ratelimit';
 import { jsonErr } from '../lib/types';
@@ -50,9 +51,9 @@ export async function handleTelegramWebhook(
   }
 
   const msg = update.message;
-  if (msg?.text) {
+  if (msg?.text || msg?.photo || (msg && isImageDocument(msg))) {
     try {
-      await routeMessage(env, site, msg);
+      await routeMessage(env, site, msg!);
     } catch (e) {
       console.log(JSON.stringify({ route: 'webhook', site_id: site.id, ms: Date.now() - started, status: 200, err: String(e) }));
     }
@@ -104,14 +105,14 @@ export async function handleSharedWebhook(request: Request, env: Env): Promise<R
     return Response.json({ ok: true });
   }
 
-  if (!msg?.text || !chatId || !fromId) {
+  if (!msg || !chatId || !fromId || (!msg.text && !msg.photo && !isImageDocument(msg))) {
     return Response.json({ ok: true });
   }
 
   // A bare message that is exactly a registered user ID authenticates the
   // account (hosted flow: register on the site → copy the sb-… ID → send it);
   // one that is exactly a team invite code joins that business's team.
-  const trimmed = msg.text.trim();
+  const trimmed = msg.text?.trim() ?? '';
   if (ACCOUNT_USER_ID_RE.test(trimmed)) {
     await handleAccountAuth(env, trimmed, chatId, fromId, msg);
     console.log(JSON.stringify({ route: 'shared-webhook', site_id: null, ms: Date.now() - started, status: 200, auth: true }));
@@ -262,6 +263,13 @@ async function routeSharedMessage(
       return;
     }
 
+    // Photo reply (Pass 17): bytes land in KV, the caption in D1 — same
+    // anchor, same isolation rules as a text reply.
+    if (msg.photo || isImageDocument(msg)) {
+      await storeOwnerPhoto(env, { siteId: target.site_id, sessionId: target.session_id, msg, token: env.AUTH_BOT_TOKEN });
+      return;
+    }
+
     const clean = sanitizeForTelegram(msg.text ?? '');
     const id = newId();
     await env.DB.batch([
@@ -320,6 +328,15 @@ async function routeTeamMemberMessage(
         .bind(target.site_id, chatId, fromId)
         .first<{ display_name: string | null }>();
       if (!member) return; // removed or plan lapsed: silent
+
+      // Photo reply from a team member (Pass 17) — same member-scoped anchor.
+      if (msg.photo || isImageDocument(msg)) {
+        await storeOwnerPhoto(env, {
+          siteId: target.site_id, sessionId: target.session_id, msg,
+          token: env.AUTH_BOT_TOKEN, viaMember: member.display_name,
+        });
+        return;
+      }
 
       const clean = sanitizeForTelegram(msg.text ?? '');
       const id = newId();
@@ -677,6 +694,14 @@ async function routeMessage(env: Env, site: SiteRow, msg: TgMessage): Promise<vo
       });
       return;
     }
+    // Photo reply (Pass 17): bytes land in KV, the caption in D1.
+    if (msg.photo || isImageDocument(msg)) {
+      await storeOwnerPhoto(env, {
+        siteId: site.id, sessionId: target.session_id, msg,
+        token: (await tokenFor(env, site)) ?? '',
+      });
+      return;
+    }
     const clean = sanitizeForTelegram(text);
     const id = newId();
     // The reply itself proves the owner read the thread: mark the visitor
@@ -719,4 +744,49 @@ export async function tokenFor(env: Env, site: SiteRow): Promise<string | null> 
   if (!site.telegram_bot_token) return null;
   const { openSecret } = await import('../lib/crypto');
   return openSecret(env.MASTER_SECRET, site.telegram_bot_token);
+}
+
+/** Owner sent a PHOTO (or image document) anchored to a customer message:
+ *  getFile → download → KV (`media:<id>`, 90-day TTL) → D1 row → widget push.
+ *  If the download fails (Telegram down, oversized document, non-image
+ *  bytes), the caption still arrives as a text message prefixed 📷 — the
+ *  words are never lost, only the pixels. */
+async function storeOwnerPhoto(
+  env: Env,
+  args: { siteId: string; sessionId: string; msg: TgMessage; token: string; viaMember?: string | null },
+): Promise<void> {
+  const src = pickTelegramPhoto(args.msg);
+  const docId = !src && isImageDocument(args.msg) ? args.msg.document!.file_id : null;
+  const fileId = src?.file_id ?? docId ?? null;
+
+  let media: { id: string; w: number; h: number } | null = null;
+  if (fileId) {
+    const d = await downloadTelegramFile(args.token, fileId);
+    if (d.ok && d.bytes && d.bytes.byteLength <= MEDIA_MAX_BYTES) {
+      const mime = sniffImage(d.bytes);
+      if (mime) {
+        const id = await putMedia(env, d.bytes, mime, src?.width ?? 0, src?.height ?? 0);
+        media = { id, w: src?.width ?? 0, h: src?.height ?? 0 };
+      }
+    }
+  }
+
+  const caption = sanitizeForTelegram(args.msg.caption ?? '');
+  const text = media ? caption : `📷 ${caption}`.trim();
+  const id = newId();
+  const now = nowIso();
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO chat_messages
+       (id, site_id, session_id, role, text, telegram_message_id, delivery_status, media_id, media_w, media_h, via_member, created_at)
+       VALUES (?, ?, ?, 'owner', ?, NULL, 'read', ?, ?, ?, ?, ?)`,
+    ).bind(id, args.siteId, args.sessionId, text, media?.id ?? null, media?.w ?? null, media?.h ?? null, args.viaMember ?? null, now),
+    env.DB.prepare(
+      `UPDATE chat_messages SET delivery_status = 'read'
+       WHERE site_id = ? AND session_id = ? AND role = 'visitor' AND delivery_status IN ('sent','delivered')`,
+    ).bind(args.siteId, args.sessionId),
+    env.DB.prepare(`UPDATE sessions SET last_message_at = ? WHERE id = ?`).bind(now, args.sessionId),
+  ]);
+  const stub = env.SESSION_ROOM.get(env.SESSION_ROOM.idFromName(args.sessionId)) as unknown as OwnerPusher;
+  await stub.pushOwnerMessage(text, id, null, media).catch(() => undefined);
 }

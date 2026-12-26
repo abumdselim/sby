@@ -7,7 +7,7 @@ import type { Env } from './lib/types';
 import { errToResponse, jsonErr } from './lib/types';
 import { handleTelegramWebhook, handleSharedWebhook } from './handlers/telegramWebhook';
 import { handlePaymentsWebhook } from './handlers/paymentsWebhook';
-import { handleBootstrap, handleChatPost, handlePoll } from './handlers/chatApi';
+import { handleBootstrap, handleChatPost, handlePoll, handleMediaUpload, handleMediaGet } from './handlers/chatApi';
 import { handleAccountsApi } from './handlers/accountsApi';
 import { handlePremiumCheckout } from './handlers/premiumApi';
 import { handleWsUpgrade } from './handlers/wsUpgrade';
@@ -58,6 +58,17 @@ export default {
       if (path === '/api/chat' && request.method === 'POST') {
         const res = await handleChatPost(request, env);
         logLine(path, null, started, res.status);
+        return res;
+      }
+      if (path === '/api/chat/media' && request.method === 'POST') {
+        const res = await handleMediaUpload(request, env);
+        logLine(path, null, started, res.status);
+        return res;
+      }
+      const mediaMatch = /^\/api\/media\/([0-9a-f]{32})$/.exec(path);
+      if (mediaMatch && request.method === 'GET') {
+        const res = await handleMediaGet(request, env, mediaMatch[1]!);
+        logLine('/api/media/:id', null, started, res.status);
         return res;
       }
       if (path === '/api/chat/poll' && request.method === 'GET') {

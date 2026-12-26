@@ -946,7 +946,8 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
       .first<{ total: number | null; parked: number | null; retrying: number | null }>();
     const rows = await env.DB.prepare(
       `SELECT p.id, p.attempts, p.next_attempt_at, p.last_error, p.created_at, p.member_chat_id,
-              substr(m.text, 1, 80) AS snippet,
+              CASE WHEN m.media_id IS NOT NULL THEN '📷 ' ELSE '' END
+                || substr(m.text, 1, 80) AS snippet,
               v.display_name AS visitor_name,
               tm.display_name AS member_name
        FROM pending_notifications p

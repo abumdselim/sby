@@ -29,6 +29,7 @@ export interface RoomEvent {
   text: string;
   message_id: string | null;
   telegram_message_id: number | null;
+  media: { id: string; w: number; h: number } | null;
   seq: number;
   created_at: string;
 }
@@ -54,6 +55,17 @@ export class SessionRoom extends DurableObject {
       ts INTEGER NOT NULL
     )`);
     await this.ctx.storage.sql.exec(`CREATE INDEX IF NOT EXISTS idx_rate ON rate_windows(key, ts)`);
+    // Pass 17: media columns on live DOs (ALTER is idempotent-guarded —
+    // DOs created before Pass 17 lack them; new DOs get them at CREATE).
+    const cols = this.ctx.storage.sql
+      .exec(`PRAGMA table_info(events)`)
+      .toArray()
+      .map((r) => String((r as Record<string, unknown>).name));
+    if (!cols.includes('media_id')) {
+      await this.ctx.storage.sql.exec(`ALTER TABLE events ADD COLUMN media_id TEXT`);
+      await this.ctx.storage.sql.exec(`ALTER TABLE events ADD COLUMN media_w INTEGER`);
+      await this.ctx.storage.sql.exec(`ALTER TABLE events ADD COLUMN media_h INTEGER`);
+    }
   }
 
   // ---- WebSocket upgrade (hibernation) ----
@@ -112,14 +124,23 @@ export class SessionRoom extends DurableObject {
   }
 
   // ---- fan-out API (called by the Worker over a stub) ----
-  async pushOwnerMessage(text: string, messageId: string, telegramMessageId: number | null): Promise<void> {
+  async pushOwnerMessage(
+    text: string,
+    messageId: string,
+    telegramMessageId: number | null,
+    media?: { id: string; w: number; h: number } | null,
+  ): Promise<void> {
     await this.init();
+    const m = media ?? null;
     this.ctx.storage.sql.exec(
-      `INSERT INTO events (type, text, message_id, telegram_message_id, created_at)
-       VALUES ('owner_message', ?, ?, ?, ?)`,
+      `INSERT INTO events (type, text, message_id, telegram_message_id, media_id, media_w, media_h, created_at)
+       VALUES ('owner_message', ?, ?, ?, ?, ?, ?, ?)`,
       text,
       messageId,
       telegramMessageId,
+      m?.id ?? null,
+      m?.w ?? null,
+      m?.h ?? null,
       new Date().toISOString(),
     );
     const row = this.ctx.storage.sql
@@ -131,6 +152,7 @@ export class SessionRoom extends DurableObject {
       text,
       message_id: messageId,
       telegram_message_id: telegramMessageId,
+      media: m,
       seq,
     });
     // getWebSockets(tag) returns only this session's sockets; zero sockets →
@@ -149,7 +171,7 @@ export class SessionRoom extends DurableObject {
   async eventsAfter(seq: number): Promise<RoomEvent[]> {
     await this.init();
     const rows = this.ctx.storage.sql
-      .exec(`SELECT seq, type, text, message_id, telegram_message_id, created_at
+      .exec(`SELECT seq, type, text, message_id, telegram_message_id, media_id, media_w, media_h, created_at
              FROM events WHERE seq > ? ORDER BY seq ASC LIMIT 50`, seq)
       .toArray();
     return rows.map((r) => {
@@ -160,6 +182,9 @@ export class SessionRoom extends DurableObject {
         text: String(row.text),
         message_id: row.message_id === null ? null : String(row.message_id),
         telegram_message_id: row.telegram_message_id === null ? null : Number(row.telegram_message_id),
+        media: row.media_id === null || row.media_id === undefined
+          ? null
+          : { id: String(row.media_id), w: Number(row.media_w ?? 0), h: Number(row.media_h ?? 0) },
         seq: Number(row.seq),
         created_at: String(row.created_at),
       };

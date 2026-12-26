@@ -13,13 +13,39 @@ export interface TgResponse<T> {
   parameters?: { retry_after?: number };
 }
 
+export interface TgPhotoSize {
+  file_id: string;
+  width: number;
+  height: number;
+  file_size?: number;
+}
+
+export interface TgDocument {
+  file_id: string;
+  file_name?: string;
+  mime_type?: string;
+}
+
 export interface TgMessage {
   message_id: number;
   from?: { id: number; first_name?: string; username?: string };
   chat: { id: number; type: string };
   date: number;
   text?: string;
+  caption?: string; // media messages carry their words here
+  photo?: TgPhotoSize[]; // progressive sizes, last = largest
+  document?: TgDocument;
   reply_to_message?: { message_id: number };
+}
+
+export function isImageDocument(msg: TgMessage): boolean {
+  return !!msg.document && typeof msg.document.mime_type === 'string' && msg.document.mime_type.startsWith('image/');
+}
+
+/** Largest photo variant Telegram attached (photos arrive small→large). */
+export function pickTelegramPhoto(msg: TgMessage): TgPhotoSize | null {
+  if (msg.photo && msg.photo.length) return msg.photo[msg.photo.length - 1]!;
+  return null;
 }
 
 export interface TgUpdate {
@@ -63,6 +89,97 @@ export async function callBotApi<T>(
     }
   }
   return (await res.json().catch((): TgResponse<T> => ({ ok: false, description: 'bad json' }))) as TgResponse<T>;
+}
+
+/** Multipart variant of callBotApi for file uploads (sendPhoto with bytes).
+ *  Same contract: one 429 retry honoring retry_after, never throws on 4xx.
+ *  The file is referenced as attach://<fileField> per the Bot API upload
+ *  convention; fields carry the remaining parameters. */
+export async function callBotApiMultipart<T>(
+  method: string,
+  token: string,
+  fields: Record<string, string>,
+  fileField: string,
+  fileBytes: Uint8Array,
+  fileMime: string,
+  fileName: string,
+): Promise<TgResponse<T>> {
+  const url = `https://api.telegram.org/bot${token}/${method}`;
+  let res: Response;
+  try {
+    res = await fetch(url, { method: 'POST', body: buildMultipart(fields, fileField, fileBytes, fileMime, fileName) });
+  } catch {
+    return { ok: false, description: 'network error' };
+  }
+  if (res.status === 429) {
+    const first = (await res.json().catch((): TgResponse<T> => ({ ok: false, description: '429' }))) as TgResponse<T>;
+    const waitMs = (first.parameters?.retry_after ?? 1) * 1000;
+    await new Promise((r) => setTimeout(r, waitMs));
+    try {
+      res = await fetch(url, { method: 'POST', body: buildMultipart(fields, fileField, fileBytes, fileMime, fileName) });
+    } catch {
+      return { ok: false, description: 'network error on retry' };
+    }
+  }
+  return (await res.json().catch((): TgResponse<T> => ({ ok: false, description: 'bad json' }))) as TgResponse<T>;
+}
+
+function buildMultipart(fields: Record<string, string>, fileField: string, fileBytes: Uint8Array, fileMime: string, fileName: string): FormData {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+  fd.append(fileField, new Blob([fileBytes], { type: fileMime }), fileName);
+  return fd;
+}
+
+/** The photo twin of sendOwnerNotification: same 3-line card, delivered as
+ *  sendPhoto with the visitor's image attached and the card as the caption
+ *  (Bot API caption cap = 1024 chars, ours 800). The R1 anchor still works:
+ *  sendPhoto returns the message_id the owner replies under. */
+export async function sendOwnerPhotoNotification(
+  token: string,
+  ownerChatId: number,
+  visitorName: string,
+  pageUrl: string | null,
+  caption: string,
+  sentAt: string,
+  photoBytes: Uint8Array,
+  photoMime: string,
+): Promise<{ ok: boolean; messageId?: number; error?: string; retryAfter?: number }> {
+  const name = escapeHtml(visitorName || 'Visitor');
+  const when = escapeHtml(sentAt.slice(11, 16)); // HH:MM UTC
+  const page = pageUrl ? ` · ${escapeHtml(truncate(pageUrl, 40))}` : '';
+  const cap = escapeHtml(truncate(caption, 600));
+  const card =
+    `<b>${name}</b> (${when} UTC${page})\n` +
+    (cap ? `${cap}\n` : '') +
+    `↩ Reply under this notification — your reply goes straight to the visitor.`;
+  const r = await callBotApiMultipart<TgMessage>('sendPhoto', token, {
+    chat_id: String(ownerChatId),
+    caption: card,
+    parse_mode: 'HTML',
+    reply_markup: JSON.stringify({ force_reply: true, selective: true }),
+  }, 'photo', photoBytes, photoMime, 'photo');
+  if (r.ok && r.result) return { ok: true, messageId: r.result.message_id };
+  return { ok: false, error: r.description, retryAfter: r.parameters?.retry_after };
+}
+
+/** getFile → the download path for one Telegram file (photos stay small:
+ *  the largest photo variant is ≤ ~300 KB; image documents are capped by the
+ *  caller). Returns the raw bytes, or ok:false — callers degrade to text. */
+export async function downloadTelegramFile(
+  token: string,
+  fileId: string,
+): Promise<{ ok: boolean; bytes?: Uint8Array; mime?: string; error?: string }> {
+  const meta = await callBotApi<{ file_path?: string }>('getFile', token, { file_id: fileId });
+  if (!meta.ok || !meta.result?.file_path) return { ok: false, error: meta.description ?? 'getFile failed' };
+  let res: Response;
+  try {
+    res = await fetch(`https://api.telegram.org/file/bot${token}/${meta.result.file_path}`);
+  } catch {
+    return { ok: false, error: 'network error' };
+  }
+  if (!res.ok) return { ok: false, error: `file download ${res.status}` };
+  return { ok: true, bytes: new Uint8Array(await res.arrayBuffer()), mime: res.headers.get('content-type') ?? 'application/octet-stream' };
 }
 
 export function sanitizeForTelegram(s: string): string {

@@ -56,6 +56,17 @@
                      color: #fff; cursor: pointer; font-size: 15px; transition: transform var(--dur-hover); flex: 0 0 auto; }
   .composer button:active { transform: scale(.92); }
   .composer button:disabled { background: #d1d5db; cursor: default; }
+  #attach { width: 32px; height: 36px; border-radius: 8px; border: 0; background: transparent;
+            color: var(--muted); font-size: 16px; cursor: pointer; flex: 0 0 auto; }
+  #attach:hover { color: var(--accent); }
+  #attach.sending { opacity: .5; pointer-events: none; }
+  .msg.media { padding: 4px 4px 6px; }
+  .msg .pic { display: block; max-width: 100%; max-height: 240px; width: auto; border-radius: 9px;
+              cursor: zoom-in; background: rgba(255,255,255,.06); }
+  #lightbox { position: fixed; inset: 0; background: rgba(4,9,18,.88); display: none;
+              align-items: center; justify-content: center; z-index: 99; cursor: zoom-out; }
+  #lightbox.open { display: flex; }
+  #lightbox img { max-width: 94vw; max-height: 94vh; border-radius: 8px; }
   #reconnecting { display: none; text-align: center; font-size: 12px; color: var(--muted); padding: 6px;
                   animation: fade 160ms ease; }
   @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
@@ -84,12 +95,15 @@
     </form>
   </div>
   <form class="composer" id="composer">
+    <input type="file" id="file" accept="image/jpeg,image/png,image/webp" hidden>
+    <button id="attach" type="button" aria-label="Attach photo">📎</button>
     <input id="text" maxlength="2000" placeholder="Type a message…" aria-label="Message" autocomplete="off">
     <input type="text" name="website" id="website" tabindex="-1" autocomplete="off"
            style="position:absolute;left:-9999px;top:-9999px" aria-hidden="true">
     <button id="send" type="submit" aria-label="Send">➤</button>
   </form>
 </div>
+<div id="lightbox" role="dialog" aria-label="Photo preview"><img id="lightbox-img" alt="Photo preview"></div>
 <script src="./app.js" defer></script>
 </body>
 </html>

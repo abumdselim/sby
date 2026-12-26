@@ -23,10 +23,10 @@ app/
   src/
     index.ts                 entrypoint: routing (/api/*, /admin/*, assets) + cron
     lib/                     types, crypto (AES-GCM envelope, HMAC), telegram client,
-                             outbox math, ratelimit contracts, sanitize
+                             outbox math, ratelimit contracts, media helpers, sanitize
     handlers/
       telegramWebhook.ts     verify → dedupe → /start claim | account auth | team join | reply router (R1)
-      chatApi.ts             visitor bootstrap/send/poll (idempotent, cookie sessions, lead details, team fan-out)
+      chatApi.ts             visitor bootstrap/send/poll + photo upload/serve (idempotent, cookie sessions, lead details, team fan-out)
       accountsApi.ts         hosted flow: register, business logo, Mini App password + initData login, password reset
       paymentsWebhook.ts     provider-agnostic purchase webhook (auto premium, idempotent by event id)
       premiumApi.ts          GET /api/premium/checkout — the Buy button's config read (Pass 11)
@@ -37,7 +37,7 @@ app/
     do/
       sessionRoom.ts         SessionRoom DO (hibernating WS, event log, rate windows)
       ipGuard.ts             IpGuard DO (per-IP sliding window)
-  migrations/                0001 schema · 0002 webhook+outbox · 0003 admin · 0004 login · 0005 shared bot · 0006 write-diet · 0007 accounts · 0008 team · 0009 member mini · 0010 self-service (password reset + premium codes) · 0011 payment events
+  migrations/                0001 schema · 0002 webhook+outbox · 0003 admin · 0004 login · 0005 shared bot · 0006 write-diet · 0007 accounts · 0008 team · 0009 member mini · 0010 self-service (password reset + premium codes) · 0011 payment events · 0012 media (photos)
   public/
     register/                hosted-flow signup (business name, logo, password)
     reset/                   self-serve password reset (code via the shared bot)
@@ -45,10 +45,10 @@ app/
     demo/                    live demo — a fake client site with the widget embedded exactly as a customer installs it
     mini/                    Telegram Mini App dashboard (Telegram initData auto-login + password gate, member mode, Team tab)
     widget.js                embed loader (one script tag)
-    widget/                  iframe chat app (vanilla JS, optional lead details)
+    widget/                  iframe chat app (vanilla JS, optional lead details, photo attach + lightbox)
     admin/                   dashboard SPA (hash routing, vanilla JS)
     index.html               landing (international SaaS, English) · 404.html
-  tests/                     vitest suite, in-Workers runtime (123 tests incl. the load test)
+  tests/                     vitest suite, in-Workers runtime (131 tests incl. the load test)
   WORKLOG.md                 phase-by-phase build log (P0–P7 + passes 2–12)
   docs/                      getting-started · self-hosting · customizing · telegram-best-practices · api · troubleshooting · launch-runbook
 ```
@@ -158,7 +158,7 @@ Dashboard settings (site → Configure): `greeting`, `accent_color`, `position` 
 
 **How do I get premium without talking to anyone?** Two self-serve paths. With a prepaid code: the operator mints them (`node scripts/mint-premium.mjs`), you enter the code in the Mini App's **Team** tab and the business upgrades instantly — team answering, more businesses per Telegram account. One code upgrades one business, once. Or online checkout: the **Get Premium** button on the Team tab (and `/premium/` on the web) opens the provider's hosted checkout — the operator wires it by setting `PREMIUM_CHECKOUT_URL` (plus an optional `PREMIUM_PRICE_LABEL`); the provider's webhook then applies the upgrade automatically. See [docs/troubleshooting.md](docs/troubleshooting.md).
 
-**Do you store file contents?** There's no upload path: the widget is text-only, so nothing to store. Files sent to Telegram by the owner stay in Telegram — Standby stores only text and never proxies media.
+**Do you store file contents?** The chat carries photos both ways (Pass 17). Visitor images are resized to ≤1280px JPEG in the browser and uploaded as raw bytes; owner photos arrive through Telegram's getFile. Bytes live in the KV namespace under unguessable `media:<id>` keys — ≤2 MB each, type sniffed by magic bytes (JPEG/PNG/WebP only), 90-day TTL keeps the 1 GB free quota bounded — and are served over capability URLs (`/api/media/:id`, immutable and edge-cached, so repeat views cost zero KV reads). D1 stores only the id + dimensions, so message rows and the load-test write math are unchanged. Text stays text-only in D1 as before.
 
 **How do I uninstall cleanly?** Remove the snippet tag; dashboard-delete each site (drops webhooks, cascades config/sessions/messages/visitors); self-hosters then `wrangler delete` + `wrangler d1 delete` + `wrangler kv namespace delete` and call `deleteWebhook` on any bot you brought. Full steps: [troubleshooting.md](docs/troubleshooting.md).
 

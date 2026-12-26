@@ -7,7 +7,8 @@
 import type { Env } from '../lib/types';
 import { newId, nowIso } from '../lib/types';
 import { openSecret } from '../lib/crypto';
-import { sendOwnerNotification } from '../lib/telegram';
+import { sendOwnerNotification, sendOwnerPhotoNotification } from '../lib/telegram';
+import { mediaKey, sniffImage, type MediaMeta } from '../lib/media';
 import { markDelivered, markAttemptFailed, MAX_ATTEMPTS } from '../lib/outbox';
 
 const DRAIN_BATCH = 100;
@@ -95,14 +96,7 @@ export async function attemptPendingRow(env: Env, row: PendingRowWithSite): Prom
       await markDelivered(env.DB, row.id); // message deleted; nothing to send
       return;
     }
-    const r = await sendOwnerNotification(
-      token,
-      row.owner_chat_id,
-      msg.display_name ?? 'Visitor',
-      msg.page_url,
-      msg.text,
-      msg.created_at,
-    );
+    const r = await sendPendingNotification(env, token, row.owner_chat_id!, msg);
     if (r.ok && r.messageId) {
       await env.DB.batch([
         env.DB.prepare(`UPDATE chat_messages SET telegram_message_id = ? WHERE id = ?`).bind(r.messageId, row.chat_message_id),
@@ -114,6 +108,30 @@ export async function attemptPendingRow(env: Env, row: PendingRowWithSite): Prom
   } catch (e) {
     await markAttemptFailed(env.DB, row.id, row.attempts, String(e));
   }
+}
+
+/** One delivery attempt for a pending message — photo when the bytes are
+ *  still in KV (90-day TTL outlives the 24 h park), text card otherwise.
+ *  The caption is never dropped: a KV miss sends the words alone. */
+async function sendPendingNotification(
+  env: Env,
+  token: string,
+  chatId: number,
+  msg: { text: string; created_at: string; page_url: string | null; display_name: string | null; media_id: string | null },
+): Promise<{ ok: boolean; messageId?: number; error?: string; retryAfter?: number }> {
+  const name = msg.display_name ?? 'Visitor';
+  if (msg.media_id) {
+    const got = await env.CACHE.getWithMetadata<MediaMeta>(mediaKey(msg.media_id), 'arrayBuffer');
+    if (got.value && got.metadata) {
+      const bytes = new Uint8Array(got.value);
+      const mime = sniffImage(bytes);
+      if (mime) {
+        return sendOwnerPhotoNotification(token, chatId, name, msg.page_url, msg.text, msg.created_at, bytes, mime);
+      }
+    }
+    return sendOwnerNotification(token, chatId, name, msg.page_url, msg.text || '📷', msg.created_at);
+  }
+  return sendOwnerNotification(token, chatId, name, msg.page_url, msg.text, msg.created_at);
 }
 
 /** Drain one TEAM member copy. Idempotent by construction: if the anchor
@@ -150,14 +168,7 @@ async function drainMemberCopy(env: Env, row: PendingRow & { owner_chat_id: numb
       await markDelivered(env.DB, row.id); // message deleted; nothing to send
       return;
     }
-    const r = await sendOwnerNotification(
-      env.AUTH_BOT_TOKEN,
-      memberChatId,
-      msg.display_name ?? 'Visitor',
-      msg.page_url,
-      msg.text,
-      msg.created_at,
-    );
+    const r = await sendPendingNotification(env, env.AUTH_BOT_TOKEN, memberChatId, msg);
     if (r.ok && r.messageId) {
       await env.DB.batch([
         env.DB.prepare(
@@ -179,16 +190,16 @@ async function drainMemberCopy(env: Env, row: PendingRow & { owner_chat_id: numb
 async function loadPendingMessage(
   env: Env,
   chatMessageId: string,
-): Promise<{ text: string; created_at: string; page_url: string | null; display_name: string | null } | null> {
+): Promise<{ text: string; created_at: string; page_url: string | null; display_name: string | null; media_id: string | null } | null> {
   return env.DB.prepare(
-    `SELECT m.text, m.created_at, s.page_url, v.display_name
+    `SELECT m.text, m.created_at, s.page_url, v.display_name, m.media_id
      FROM chat_messages m
      JOIN sessions s ON s.id = m.session_id
      JOIN visitors v ON v.id = s.visitor_id
      WHERE m.id = ?`,
   )
     .bind(chatMessageId)
-    .first<{ text: string; created_at: string; page_url: string | null; display_name: string | null }>();
+    .first<{ text: string; created_at: string; page_url: string | null; display_name: string | null; media_id: string | null }>();
 }
 
 /** Per-site daily rollup in ONE upsert per site — never per message, never KV

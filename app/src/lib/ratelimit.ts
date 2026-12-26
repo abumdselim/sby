@@ -27,6 +27,19 @@ export const IP_LIMITS: Array<{ name: string; limit: number; windowMs: number }>
 /** New-session cooldown: max 3 messages in the session's first 30 s. */
 export const NEW_SESSION_COOLDOWN = { limit: 3, windowMs: 30_000 };
 
+/** Media uploads (Pass 17): separate DO windows from text messages —
+ *  10/min + 30/day per session, 30/min per IP. KV writes are the shared
+ *  free-tier budget (1,000/day), so uploads stay deliberately tighter than
+ *  text. */
+export const MEDIA_SESSION_LIMITS: Array<{ name: string; limit: number; windowMs: number }> = [
+  { name: 'media_per_minute', limit: 10, windowMs: 60_000 },
+  { name: 'media_per_day', limit: 30, windowMs: 86_400_000 },
+];
+
+export const MEDIA_IP_LIMITS: Array<{ name: string; limit: number; windowMs: number }> = [
+  { name: 'media_ip_per_minute', limit: 30, windowMs: 60_000 },
+];
+
 /** Call a DO's rateLimit over each (limit, window) pair; first breach wins.
  *  The stub's RPC surface exposes rateLimit directly (DurableObject RPC). */
 export async function checkLimits(
@@ -43,6 +56,13 @@ export async function checkLimits(
   return { allowed: true };
 }
 
+/** Media reference as it travels through DO events and the widget. */
+export interface MediaRef {
+  id: string;
+  w: number;
+  h: number;
+}
+
 /** Minimal structural interface for a DO stub that answers rateLimit. */
 export interface RateLimiter {
   rateLimit(key: string, limit: number, windowMs: number): Promise<RateResult>;
@@ -51,8 +71,8 @@ export interface RateLimiter {
 /** SessionRoom's RPC surface as used by handlers. */
 export interface RoomApi extends RateLimiter {
   cooldownCheck(limit: number, windowMs: number): Promise<RateResult>;
-  pushOwnerMessage(text: string, messageId: string, telegramMessageId: number | null): Promise<void>;
-  eventsAfter(seq: number): Promise<Array<{ type: string; text: string; seq: number }>>;
+  pushOwnerMessage(text: string, messageId: string, telegramMessageId: number | null, media?: MediaRef | null): Promise<void>;
+  eventsAfter(seq: number): Promise<Array<{ type: string; text: string; seq: number; media?: MediaRef | null }>>;
 }
 
 /** Alias for handlers that only push. */
